@@ -1,0 +1,105 @@
+"use client";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import type { Address, Hex, PublicClient } from "viem";
+import { usePublicClient } from "wagmi";
+import { adapterIdData, collateralIdData, marketIdData, morphoMarketId, type MarketParams } from "@/lib/ids";
+import { readMarketParams, readTokens, type VaultSnapshot } from "@/lib/reader";
+import { asAddress } from "@/lib/format";
+import { AddressInput, Field, Input, Select } from "./ui";
+
+export type PickedMarket = { params: MarketParams; label: string } | undefined;
+
+/** Pick one of the vault's markets, or any Morpho market by id. */
+export function useMarketPicker(snap: VaultSnapshot, title = "Market") {
+  const client = usePublicClient() as PublicClient | undefined;
+  const [sel, setSel] = useState<string>(snap.markets[0]?.id ?? "custom");
+  const [customId, setCustomId] = useState("");
+  const custom = useQuery({
+    queryKey: ["mp", customId],
+    enabled: Boolean(client && /^0x[0-9a-fA-F]{64}$/.test(customId.trim())),
+    queryFn: async () => {
+      const p = await readMarketParams(client!, customId.trim() as Hex);
+      if (!p) return null;
+      const t = await readTokens(client!, [p.loanToken, p.collateralToken]);
+      return { params: p, label: `${t[p.collateralToken.toLowerCase()]?.symbol ?? "?"}/${t[p.loanToken.toLowerCase()]?.symbol ?? "?"} ${Number(p.lltv) / 1e16}%` };
+    },
+  });
+  const known = snap.markets.find((m) => m.id === sel);
+  const picked: PickedMarket = known
+    ? { params: known.params, label: `${known.collateral.symbol}/${known.loan.symbol} ${Number(known.params.lltv) / 1e16}%` }
+    : custom.data ?? undefined;
+  const wrongLoan = picked && picked.params.loanToken.toLowerCase() !== snap.asset.address.toLowerCase();
+
+  const ui = (
+    <>
+      <Field label={title}>
+        <Select value={sel} onChange={setSel}>
+          {snap.markets.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.collateral.symbol}/{m.loan.symbol} {Number(m.params.lltv) / 1e16}% ({m.id.slice(0, 10)}…)
+            </option>
+          ))}
+          <option value="custom">Other market by Morpho market id…</option>
+        </Select>
+      </Field>
+      {sel === "custom" && (
+        <Field
+          label="Morpho market id"
+          hint={custom.isFetching ? "Looking up…" : custom.data === null ? "No market with this id on Morpho" : custom.data ? `Found: ${custom.data.label}` : undefined}
+          grow
+        >
+          <Input value={customId} onChange={(e) => setCustomId(e.target.value)} placeholder="0x… (32 bytes)" spellCheck={false} />
+        </Field>
+      )}
+      {wrongLoan && <span className="danger small">This market&apos;s loan token is not the vault asset.</span>}
+    </>
+  );
+  return { picked: wrongLoan ? undefined : picked, ui };
+}
+
+export type PickedCap = { idData: Hex; label: string } | undefined;
+
+/** Pick a cap id: an existing cap row, an adapter, a collateral token, or a market. */
+export function useCapPicker(snap: VaultSnapshot) {
+  const [mode, setMode] = useState<string>(snap.caps[0]?.id ?? "market");
+  const [collateral, setCollateral] = useState("");
+  const blue = snap.adapters.find((a) => a.isBlue)?.address;
+  const market = useMarketPicker(snap, "Market");
+  let picked: PickedCap;
+  const row = snap.caps.find((c) => c.id === mode);
+  if (row) picked = { idData: row.idData, label: row.label };
+  else if (mode === "adapter" && blue) picked = { idData: adapterIdData(blue), label: "Adapter" };
+  else if (mode === "collateral" && asAddress(collateral)) picked = { idData: collateralIdData(asAddress(collateral)!), label: `Collateral ${collateral.slice(0, 8)}…` };
+  else if (mode === "market" && blue && market.picked) picked = { idData: marketIdData(blue, market.picked.params), label: market.picked.label };
+
+  const ui = (
+    <>
+      <Field label="Cap">
+        <Select value={mode} onChange={setMode}>
+          {snap.caps.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.kind}: {c.label}
+            </option>
+          ))}
+          <option value="market">New market cap…</option>
+          <option value="collateral">New collateral cap…</option>
+          <option value="adapter">Adapter cap</option>
+        </Select>
+      </Field>
+      {mode === "collateral" && (
+        <Field label="Collateral token" grow>
+          <AddressInput value={collateral} onChange={setCollateral} />
+        </Field>
+      )}
+      {mode === "market" && market.ui}
+      {!blue && (mode === "market" || mode === "adapter") && <span className="danger small">Add the Morpho market adapter to the vault first.</span>}
+    </>
+  );
+  return { picked, ui };
+}
+
+export function marketKey(p: MarketParams): Hex {
+  return morphoMarketId(p);
+}
+export type { Address };

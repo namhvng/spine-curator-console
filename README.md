@@ -1,0 +1,30 @@
+# Curator Console: Morpho Vault V2 on RISE
+
+A web console for deploying and curating a Morpho Vault V2 on RISE (chain 4153), built by Spine for DACM.
+
+## What it covers
+
+- **Dashboard**: assets, idle and lent-out USDC, estimated net APY, roles, fees, max rate, liquidity market, markets (utilization, borrow and supply APY, rate at target), caps and allocations, timelocks, adapters and pending timelocked actions.
+- **Curator**: caps (adapter, collateral, market), allocators, adapter registry, adding and removing adapters, force-deallocate penalty, performance and management fees, gates, timelocks, abdication, and the Morpho market adapter's own timelocked settings. Every timelocked change is a submit followed by an execute; with a zero timelock both can be queued together.
+- **Allocator**: allocate and deallocate, liquidity market, max rate, and Public Allocator settings.
+- **Sentinel**: zero caps per market or collateral, deallocate, revoke pending changes, and a full lockdown.
+- **Owner**: curator, sentinels, name and symbol, ownership transfer.
+- **Deploy & markets**: create the vault, dead deposit, create the Morpho market adapter, create a Morpho Blue market (with oracle, LLTV and IRM checks), seed it, and connect it to the vault with caps.
+
+## Sending transactions
+
+Everything goes into a queue on the right. From there:
+
+- **Wallet**: send from a browser wallet (Rabby, MetaMask). Each call is simulated first; vault-only batches can go in one `vault.multicall` transaction.
+- **Safe multisig**: builds a Safe 1.4.1 transaction (batched through MultiSendCallOnly). RISE has no Safe transaction service, so signatures are collected in the console: each owner imports the share code, signs, and passes the code on. Any owner can execute once the threshold is met.
+- **Export**: Safe Transaction Builder JSON, or raw calls.
+
+## Configuration
+
+Addresses come from Morpho's RISE deployment list (`src/lib/config.ts`). Optional environment variables:
+
+- `NEXT_PUBLIC_RISE_RPC`: RPC URL (default `https://rpc.risechain.com`)
+- `NEXT_PUBLIC_ADDRESSES`: JSON overriding any address, for testing
+- `NEXT_PUBLIC_NO_MULTICALL=1`: read without Multicall3
+
+Pending actions, allocators and sentinels come from the vault's event history. If the RPC can't find the vault's deployment block, set the start block under Settings.
