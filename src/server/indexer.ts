@@ -116,12 +116,12 @@ async function startBlock(): Promise<bigint> {
   const saved = await getMeta("cursor");
   if (saved) return BigInt(saved);
   if (process.env.INDEX_START_BLOCK) return BigInt(process.env.INDEX_START_BLOCK);
-  // From Morpho's deployment block on RISE; needs an archive RPC. Falls back to recent history only.
+  // From Morpho's deployment block on RISE (binary search on eth_getCode, needs an archive RPC).
+  // If that fails, start from genesis: slower the first time, but nothing is missed.
   try {
     return await findDeployBlock(serverClient(), ADDR.morpho);
   } catch {
-    const latest = await serverClient().getBlockNumber();
-    return latest > BigInt(1_000_000) ? latest - BigInt(1_000_000) : BigInt(0);
+    return BigInt(0);
   }
 }
 

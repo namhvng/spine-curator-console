@@ -5,11 +5,20 @@ import postgres from "postgres";
 let sql: postgres.Sql | undefined;
 let migrated: Promise<void> | undefined;
 
-export const hasDb = () => Boolean(process.env.DATABASE_URL || process.env.POSTGRES_URL);
+// Vercel's Neon integration may prefix its variables (here SPINE_DB_DATABASE_URL), so accept any *DATABASE_URL.
+function dbUrl(): string | undefined {
+  const e = process.env;
+  if (e.DATABASE_URL) return e.DATABASE_URL;
+  if (e.POSTGRES_URL) return e.POSTGRES_URL;
+  const key = Object.keys(e).find((k) => k.endsWith("_DATABASE_URL") && e[k]);
+  return key ? e[key] : undefined;
+}
+
+export const hasDb = () => Boolean(dbUrl());
 
 export function db(): postgres.Sql {
   if (!sql) {
-    const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+    const url = dbUrl();
     if (!url) throw new NoDatabaseError();
     sql = postgres(url, { max: Number(process.env.DB_MAX_CONNECTIONS || 3), prepare: false, idle_timeout: 20, connect_timeout: 15, onnotice: () => {} });
   }
