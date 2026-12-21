@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { curveApr } from "@/lib/demo";
+import { curveApr } from "@/lib/user";
 import { pct } from "./kit";
 
 const niceMax = (v: number) => {

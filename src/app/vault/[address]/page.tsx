@@ -7,7 +7,6 @@ import { encodeFunctionData, formatUnits, parseUnits, zeroAddress } from "viem";
 import { vaultV2Abi } from "@/lib/abis/vaultV2Abi";
 import { erc20Abi } from "@/lib/abis/erc20Abi";
 import { decodeMarketData, morphoMarketId } from "@/lib/ids";
-import { isDemoVault } from "@/lib/demo";
 import { useVault, useVaultPosition } from "@/lib/useLending";
 import { depositCapacity, previewShares, vaultApy, vaultLiquidity } from "@/lib/user";
 import { useStore } from "@/lib/store";
@@ -15,7 +14,7 @@ import { useTxFlow, type Step } from "@/lib/useTxFlow";
 import { EXPLORER } from "@/lib/config";
 import type { VaultSnapshot } from "@/lib/reader";
 import { Box, CuratorCell, Empty, fa, fmt, fmtP, Ic, isStable, Kv, lp, Meter, nf, parseAmt, Pair, pct, Seg, shortAddr, Stats, Tabs, Tk, tok, usd } from "@/components/spine/kit";
-import { Back, DemoNote, TxSteps, useWalletGate } from "@/components/spine/bits";
+import { Back, TxSteps, useWalletGate } from "@/components/spine/bits";
 
 const MAX = BigInt(2) ** BigInt(255);
 
@@ -24,7 +23,7 @@ export default function VaultPage() {
   const { data: snap, isLoading, error } = useVault(address);
   const addUserVault = useStore((s) => s.addUserVault);
   useEffect(() => {
-    if (snap && !isDemoVault(snap.vault)) addUserVault(snap.vault);
+    if (snap) addUserVault(snap.vault);
   }, [snap, addUserVault]);
 
   if (!snap)
@@ -44,7 +43,6 @@ export default function VaultPage() {
 
 function VaultView({ snap }: { snap: VaultSnapshot }) {
   const router = useRouter();
-  const demo = isDemoVault(snap.vault);
   const a = snap.asset;
   const stable = isStable(a.symbol);
   const $ = (x: bigint) => (stable ? usd(tok(x, a.decimals)) : fa(x, a.decimals, a.symbol));
@@ -69,7 +67,6 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
   return (
     <section className="page wrap">
       <Back href="/">Lending markets</Back>
-      {demo && <DemoNote>Sample vault for previewing the deposit flow. Figures are illustrative and nothing is sent on chain.</DemoNote>}
       <div className="dh">
         <div className="l">
           <span className="ics">
@@ -268,7 +265,7 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
             <div className="cfg">
               <h3>Vault configuration</h3>
               <Box l="Asset"><Tk s={a.symbol} /></Box>
-              <Box l="Vault address">{demo ? <code>sample</code> : <a href={`${EXPLORER}/address/${snap.vault}`} target="_blank" rel="noreferrer"><code>{shortAddr(snap.vault)}</code></a>}</Box>
+              <Box l="Vault address"><a href={`${EXPLORER}/address/${snap.vault}`} target="_blank" rel="noreferrer"><code>{shortAddr(snap.vault)}</code></a></Box>
               <Box l="Version">Morpho Vault V2</Box>
               <Box l="Curator"><CuratorCell z={18} /></Box>
               <Box l="Owner"><code>{shortAddr(snap.owner)}</code></Box>
@@ -284,8 +281,8 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
         </div>
 
         <aside>
-          <DepositPanel snap={snap} demo={demo} />
-          <Position snap={snap} demo={demo} />
+          <DepositPanel snap={snap} />
+          <Position snap={snap} />
           <p className="mute" style={{ fontSize: 12, margin: "12px 2px 0" }}>
             <Link href="/curator" onClick={() => useStore.getState().setVault(snap.vault)}>Curator console for this vault →</Link>
           </p>
@@ -295,7 +292,7 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
   );
 }
 
-function Position({ snap, demo }: { snap: VaultSnapshot; demo: boolean }) {
+function Position({ snap }: { snap: VaultSnapshot }) {
   const { data: pos } = useVaultPosition(snap);
   const a = snap.asset;
   const has = pos && pos.shares > BigInt(0);
@@ -308,13 +305,13 @@ function Position({ snap, demo }: { snap: VaultSnapshot; demo: boolean }) {
       <Kv k="Deposited" v={fa(pos?.assets, a.decimals, a.symbol)} />
       <Kv k="Shares" v={fa(pos?.shares, 18, snap.symbol)} />
       <Kv k="Share of vault" v={pct(pos && snap.totalSupply > BigInt(0) ? Number(pos.shares) / Number(snap.totalSupply) : 0, 3)} />
-      <Kv k="Wallet balance" v={demo ? "—" : fa(pos?.walletBalance, a.decimals, a.symbol)} />
+      <Kv k="Wallet balance" v={fa(pos?.walletBalance, a.decimals, a.symbol)} />
       <Kv k="Projected yearly earnings" v={fa(pos ? (pos.assets * BigInt(Math.round(vaultApy(snap).net * 1e6))) / BigInt(1e6) : undefined, a.decimals, a.symbol)} />
     </div>
   );
 }
 
-function DepositPanel({ snap, demo }: { snap: VaultSnapshot; demo: boolean }) {
+function DepositPanel({ snap }: { snap: VaultSnapshot }) {
   const [mode, setMode] = useState<"dep" | "wd">("dep");
   const [raw, setRaw] = useState("");
   const gate = useWalletGate();
@@ -374,8 +371,8 @@ function DepositPanel({ snap, demo }: { snap: VaultSnapshot; demo: boolean }) {
     if (await flow.run(steps)) setRaw("");
   };
 
-  const label = demo ? "Preview only · sample vault" : !gate.ready ? gate.label : flow.busy ? "Confirm in wallet…" : `${dep ? "Deposit" : "Withdraw"} ${a.symbol}`;
-  const disabled = demo || flow.busy || (gate.ready && (!(amount > BigInt(0)) || !!err));
+  const label = !gate.ready ? gate.label : flow.busy ? "Confirm in wallet…" : `${dep ? "Deposit" : "Withdraw"} ${a.symbol}`;
+  const disabled = flow.busy || (gate.ready && (!(amount > BigInt(0)) || !!err));
 
   return (
     <div className="card panel">
@@ -401,7 +398,7 @@ function DepositPanel({ snap, demo }: { snap: VaultSnapshot; demo: boolean }) {
       <button className="go" disabled={disabled} onClick={go}>{label}</button>
       <TxSteps steps={flow.steps} state={flow.state} error={flow.error} />
       <p className="mute" style={{ fontSize: 12, margin: "10px 0 0" }}>
-        {demo ? "Sample data. Open a live vault to deposit." : gate.ready ? `Acting as ${shortAddr(gate.address)}.` : "Connect a wallet on RISE to deposit or withdraw."}
+        {gate.ready ? `Acting as ${shortAddr(gate.address)}.` : "Connect a wallet on RISE to deposit or withdraw."}
       </p>
     </div>
   );

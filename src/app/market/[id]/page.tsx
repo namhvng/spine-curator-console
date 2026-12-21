@@ -6,13 +6,12 @@ import { encodeFunctionData, formatUnits, parseUnits } from "viem";
 import { morphoAbi } from "@/lib/abis/morphoAbi";
 import { erc20Abi } from "@/lib/abis/erc20Abi";
 import { ADDR, EXPLORER } from "@/lib/config";
-import { demoMarket } from "@/lib/demo";
 import { useBorrowPosition, useMarket } from "@/lib/useLending";
 import { lif, maxLtv, type MarketDetail } from "@/lib/user";
 import { useStore } from "@/lib/store";
 import { useTxFlow, type Step } from "@/lib/useTxFlow";
 import { Box, Empty, fa, fmt, fmtP, Ic, isStable, Kv, lp, parseAmt, pct, Seg, shortAddr, Stats, Tk, tok, usd } from "@/components/spine/kit";
-import { Back, DemoNote, TxSteps, useWalletGate } from "@/components/spine/bits";
+import { Back, TxSteps, useWalletGate } from "@/components/spine/bits";
 import { RateCurve } from "@/components/spine/RateCurve";
 
 export default function MarketPage() {
@@ -20,7 +19,7 @@ export default function MarketPage() {
   const { data: m, isLoading, error } = useMarket(id);
   const addUserMarket = useStore((s) => s.addUserMarket);
   useEffect(() => {
-    if (m && !demoMarket(m.id)) addUserMarket(m.id);
+    if (m) addUserMarket(m.id);
   }, [m, addUserMarket]);
   if (!m)
     return (
@@ -48,7 +47,6 @@ const hfCls = (h: number) => (h < 1 ? "red" : h < 1.1 ? "amber" : "green");
 const ar = (a: string, b: string) => (a === b ? a : `${a} → ${b}`);
 
 function MarketView({ m }: { m: MarketDetail }) {
-  const demo = Boolean(demoMarket(m.id));
   const L = m.loan, C = m.collateral;
   const lltv = Number(m.params.lltv) / 1e18;
   const price = m.price ?? 0;
@@ -61,7 +59,6 @@ function MarketView({ m }: { m: MarketDetail }) {
   return (
     <section className="page wrap">
       <Back href="/borrow">Borrow markets</Back>
-      {demo && <DemoNote>Sample market for previewing the borrow flow. Figures are illustrative and nothing is sent on chain.</DemoNote>}
       <div className="dh">
         <div className="l">
           <span className="ics">
@@ -122,14 +119,14 @@ function MarketView({ m }: { m: MarketDetail }) {
               <Box l="Rate at target">{pct(m.rateAtTargetApr)} APR</Box>
               <Box l="Protocol fee">{lp(Number(m.fee) / 1e18)}</Box>
               <Box l="Market ID"><code>{shortAddr(m.id)}</code> <button className="cp" aria-label="Copy market ID" onClick={() => navigator.clipboard.writeText(m.id)}>⧉</button></Box>
-              <Box l="Oracle">{demo ? <code>sample</code> : <a href={`${EXPLORER}/address/${m.params.oracle}`} target="_blank" rel="noreferrer"><code>{shortAddr(m.params.oracle)}</code></a>}</Box>
+              <Box l="Oracle"><a href={`${EXPLORER}/address/${m.params.oracle}`} target="_blank" rel="noreferrer"><code>{shortAddr(m.params.oracle)}</code></a></Box>
               <Box l="Liquidation">Below health factor 1.00</Box>
             </div>
           </div>
         </div>
 
         <aside>
-          <BorrowPanel m={m} demo={demo} />
+          <BorrowPanel m={m} />
           <div className="card posc">
             <div className="ph2">
               <h2>Your position</h2>
@@ -161,7 +158,7 @@ function useAmount(raw: string, decimals: number) {
   return { n: n > 0 ? n : 0, v, bad: raw.trim() !== "" && !(n > 0) };
 }
 
-function BorrowPanel({ m, demo }: { m: MarketDetail; demo: boolean }) {
+function BorrowPanel({ m }: { m: MarketDetail }) {
   const [mode, setMode] = useState<"borrow" | "repay">("borrow");
   const [rc, setRc] = useState(""), [rb, setRb] = useState(""), [rr, setRr] = useState(""), [rw, setRw] = useState("");
   const gate = useWalletGate();
@@ -240,8 +237,8 @@ function BorrowPanel({ m, demo }: { m: MarketDetail; demo: boolean }) {
     ["Liquidation price", d1 > 0 && c1 > 0 ? `${fmtP(d1 / (c1 * lltv))} ${L.symbol} per ${C.symbol}` : "—"],
     ["Borrow APY", <span key="b" className="vio">{pct(m.borrowApy)}</span>],
   ];
-  const label = demo ? "Preview only · sample market" : !gate.ready ? gate.label : flow.busy ? "Confirm in wallet…" : bor ? (ac.v > BigInt(0) && ab.v === BigInt(0) ? `Supply ${C.symbol}` : `Borrow ${L.symbol}`) : aw.v > BigInt(0) && ar_.v === BigInt(0) ? `Withdraw ${C.symbol}` : `Repay ${L.symbol}`;
-  const disabled = demo || flow.busy || (gate.ready && (nothing || !!err));
+  const label = !gate.ready ? gate.label : flow.busy ? "Confirm in wallet…" : bor ? (ac.v > BigInt(0) && ab.v === BigInt(0) ? `Supply ${C.symbol}` : `Borrow ${L.symbol}`) : aw.v > BigInt(0) && ar_.v === BigInt(0) ? `Withdraw ${C.symbol}` : `Repay ${L.symbol}`;
+  const disabled = flow.busy || (gate.ready && (nothing || !!err));
 
   const Amt = ({ lab, sym, val, set, cap, max }: { lab: string; sym: string; val: string; set: (s: string) => void; cap?: [string, string]; max?: () => void }) => (
     <div className="amt">
@@ -275,7 +272,7 @@ function BorrowPanel({ m, demo }: { m: MarketDetail; demo: boolean }) {
       <button className="go" disabled={disabled} onClick={go}>{label}</button>
       <TxSteps steps={flow.steps} state={flow.state} error={flow.error} />
       <p className="mute" style={{ fontSize: 12, margin: "10px 0 0" }}>
-        {demo ? "Sample data. Open a live market to borrow." : gate.ready ? `Acting as ${shortAddr(gate.address)}. Borrowing is limited to Max LTV, ${lp(lltv - mx)} under LLTV.` : "Connect a wallet on RISE to borrow or repay."}
+        {gate.ready ? `Acting as ${shortAddr(gate.address)}. Borrowing is limited to Max LTV, ${lp(lltv - mx)} under LLTV.` : "Connect a wallet on RISE to borrow or repay."}
       </p>
     </div>
   );

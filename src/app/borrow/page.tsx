@@ -8,13 +8,13 @@ import { useStore } from "@/lib/store";
 import { maxLtv } from "@/lib/user";
 import type { MarketDetail } from "@/lib/user";
 import { Empty, fa, Ic, isStable, lp, NetBox, nf, pct, Stats, tok, usd } from "@/components/spine/kit";
-import { DemoNote, SearchBox } from "@/components/spine/bits";
+import { SearchBox } from "@/components/spine/bits";
 
 const name = (m: MarketDetail) => `${m.collateral.symbol} / ${m.loan.symbol}`;
 
 export default function BorrowPage() {
   const router = useRouter();
-  const { markets, isDemo, loading } = useMarkets();
+  const { markets, loading } = useMarkets();
   const addUserMarket = useStore((s) => s.addUserMarket);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState("");
@@ -43,7 +43,6 @@ export default function BorrowPage() {
         </div>
         <NetBox />
       </div>
-      {isDemo && <DemoNote />}
       <div className="card">
         <Stats
           items={[

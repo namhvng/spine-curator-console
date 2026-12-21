@@ -8,13 +8,13 @@ import { vaultApy, vaultLiquidity } from "@/lib/user";
 import { useStore } from "@/lib/store";
 import type { VaultSnapshot } from "@/lib/reader";
 import { CuratorCell, Empty, fa, Ic, isStable, NetBox, pct, Stats, tok, usd } from "@/components/spine/kit";
-import { DemoNote, SearchBox } from "@/components/spine/bits";
+import { SearchBox } from "@/components/spine/bits";
 
 const usdOf = (v: VaultSnapshot, x: bigint) => (isStable(v.asset.symbol) ? usd(tok(x, v.asset.decimals)) : "");
 
 export default function EarnPage() {
   const router = useRouter();
-  const { vaults, isDemo, loading, errors } = useVaults();
+  const { vaults, configured, loading, errors } = useVaults();
   const addUserVault = useStore((s) => s.addUserVault);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState("");
@@ -43,7 +43,6 @@ export default function EarnPage() {
         </div>
         <NetBox />
       </div>
-      {isDemo && <DemoNote />}
       <div className="card">
         <Stats
           items={[
@@ -106,8 +105,8 @@ export default function EarnPage() {
           </table>
           {rows.length === 0 && (
             <Empty>
-              <b>{loading ? "Loading vaults…" : "No vaults found."}</b>
-              {loading ? "" : "Try another search, or open a vault by address below."}
+              <b>{loading ? "Loading vaults…" : configured === 0 ? "No vaults listed yet." : "No vaults found."}</b>
+              {loading ? "" : configured === 0 ? "Open a Morpho vault on RISE by its address below." : "Try another search, or open a vault by address below."}
             </Empty>
           )}
         </div>

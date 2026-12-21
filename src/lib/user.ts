@@ -171,6 +171,14 @@ export function vaultApy(snap: VaultSnapshot): { gross: number; net: number } {
   return { gross, net: gross * (1 - Number(snap.performanceFee) / 1e18) };
 }
 
+/** AdaptiveCurveIrm borrow APR at a utilization, from the rate at target (target 90%, 4x steepness). */
+export function curveApr(u: number, rateAtTarget: number) {
+  const target = 0.9;
+  const err = u > target ? (u - target) / (1 - target) : (u - target) / target;
+  const k = err < 0 ? 1 - 1 / 4 : 4 - 1;
+  return (k * err + 1) * rateAtTarget;
+}
+
 /** Shares minted for a deposit (Vault V2 uses virtual shares of 10^(18 - asset decimals)). */
 export function previewShares(snap: VaultSnapshot, assets: bigint): bigint {
   const dec = snap.asset.decimals;

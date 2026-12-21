@@ -16,18 +16,6 @@ export function SearchBox({ value, onChange, placeholder, label }: { value: stri
   );
 }
 
-export function DemoNote({ children }: { children?: ReactNode }) {
-  return (
-    <div className="demo">
-      {children ?? (
-        <>
-          <b>Preview.</b> No live vault is listed yet, so these pages show sample figures. Open a vault by address, or set NEXT_PUBLIC_VAULTS, to see live data from RISE.
-        </>
-      )}
-    </div>
-  );
-}
-
 export function Back({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a className="back" href={href}>

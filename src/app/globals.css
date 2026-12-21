@@ -84,6 +84,5 @@ textarea.input { height: auto; padding: 8px 10px; font-family: ui-monospace, SFM
 .steps li.done { color: var(--green); }
 .steps li.fail { color: var(--red); }
 .steps li.now { color: var(--ink); }
-.demo { background: var(--vbg); color: var(--vio); border-radius: 9px; padding: 10px 14px; font-size: 14px; margin: 0 0 16px; }
 .open-by { display: flex; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
 .open-by input { flex: 1; min-width: 260px; height: 36px; border: 1px solid var(--line2); border-radius: 8px; padding: 0 10px; background: var(--bg); font-size: 14px; }

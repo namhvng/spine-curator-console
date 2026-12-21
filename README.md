@@ -6,7 +6,7 @@ Spine's lending site for Morpho on RISE, in the Spine design:
 - `/borrow` Borrow: the markets those vaults lend to, with a market page to supply collateral, borrow, repay and withdraw.
 - `/curator` the curator console (owner, curator, allocator, sentinel, deploy), with wallet, Safe and export signing.
 
-Which vaults appear: `NEXT_PUBLIC_VAULTS` (comma-separated addresses) plus any vault a visitor opens by address. Extra markets: `NEXT_PUBLIC_MARKETS` (Morpho ids). With no vault configured, Earn and Borrow show a labelled sample vault so the flow can be previewed; it never sends transactions.
+Which vaults appear: `NEXT_PUBLIC_VAULTS` (comma-separated addresses) plus any vault a visitor opens by address. Extra markets: `NEXT_PUBLIC_MARKETS` (Morpho ids). Everything shown is read live from RISE; with no vault configured the pages are empty until one is opened by address.
 
 Borrowing is capped in the UI at Max LTV = LLTV − 5 points. Curator name shown on the Earn page: `NEXT_PUBLIC_CURATOR_NAME` (default DACM).
 
