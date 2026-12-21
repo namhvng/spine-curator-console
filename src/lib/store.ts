@@ -10,6 +10,11 @@ type State = {
   fromBlocks: Record<string, string>;
   safe?: Address;
   queue: Action[];
+  /** vaults and markets a user opened on the Earn/Borrow pages */
+  userVaults: Address[];
+  userMarkets: `0x${string}`[];
+  addUserVault: (v: Address) => void;
+  addUserMarket: (id: `0x${string}`) => void;
   setVault: (v?: Address) => void;
   setFromBlock: (vault: Address, block: string) => void;
   setSafe: (s?: Address) => void;
@@ -46,6 +51,10 @@ export const useStore = create<State>()(
       recentVaults: [],
       fromBlocks: {},
       queue: [],
+      userVaults: [],
+      userMarkets: [],
+      addUserVault: (v) => set((s) => ({ userVaults: s.userVaults.some((x) => x.toLowerCase() === v.toLowerCase()) ? s.userVaults : [...s.userVaults, v] })),
+      addUserMarket: (id) => set((s) => ({ userMarkets: s.userMarkets.some((x) => x.toLowerCase() === id.toLowerCase()) ? s.userMarkets : [...s.userMarkets, id] })),
       setVault: (v) =>
         set((s) => ({
           vault: v,

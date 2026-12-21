@@ -1,0 +1,111 @@
+"use client";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useAccount, useConnect, useDisconnect } from "wagmi";
+import { NetBox } from "@/components/spine/kit";
+import { useQueryClient } from "@tanstack/react-query";
+import { DEFAULT_RPC } from "@/lib/config";
+import { asAddress, short } from "@/lib/format";
+import { useStore } from "@/lib/store";
+import { useSnapshot } from "@/lib/useSnapshot";
+import type { VaultSnapshot } from "@/lib/reader";
+import { Dashboard } from "@/components/Dashboard";
+import { AllocatorPanel, CuratorPanel, OwnerPanel, SentinelPanel } from "@/components/panels";
+import { DeployPanel } from "@/components/Deploy";
+import { QueuePanel } from "@/components/Queue";
+import { Badge, Button, Input, Note } from "@/components/ui";
+
+const TABS = ["Dashboard", "Curator", "Allocator", "Sentinel", "Owner", "Deploy & markets"] as const;
+type Tab = (typeof TABS)[number];
+
+function rolesOf(snap: VaultSnapshot | undefined, a?: string) {
+  if (!snap || !a) return [];
+  const l = a.toLowerCase();
+  const r: string[] = [];
+  if (snap.owner?.toLowerCase() === l) r.push("Owner");
+  if (snap.curator?.toLowerCase() === l) r.push("Curator");
+  if (snap.allocators.some((x) => x.toLowerCase() === l)) r.push("Allocator");
+  if (snap.sentinels.some((x) => x.toLowerCase() === l)) r.push("Sentinel");
+  return r;
+}
+
+export default function CuratorPage() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const { address, isConnected } = useAccount();
+  const { error: connectError } = useConnect();
+  const { disconnect } = useDisconnect();
+  const vault = useStore((s) => s.vault);
+  const setVault = useStore((s) => s.setVault);
+  const recent = useStore((s) => s.recentVaults);
+  const fromBlocks = useStore((s) => s.fromBlocks);
+  const setFromBlock = useStore((s) => s.setFromBlock);
+  const [vaultIn, setVaultIn] = useState("");
+  const [tab, setTab] = useState<Tab>("Dashboard");
+  const [showSettings, setShowSettings] = useState(false);
+  const { snap, isLoading, error, progress, isFetching } = useSnapshot();
+  const qc = useQueryClient();
+  useEffect(() => setVaultIn(vault ?? ""), [vault]);
+
+  if (!mounted) return null;
+  const roles = rolesOf(snap, address);
+  const needsVault = tab !== "Deploy & markets";
+
+  return (
+    <div className="wrap console">
+      <div className="ph">
+        <div>
+          <h1>
+            Curator console {roles.map((r) => <Badge key={r} tone="ok">{r}</Badge>)}
+          </h1>
+          <p>Deploy, configure and run a Morpho Vault V2 on RISE.{isConnected ? ` Connected as ${short(address)}.` : " Connect the curator, allocator or owner wallet to act."}</p>
+        </div>
+        <NetBox />
+      </div>
+      <div className="ctl">
+        <Input value={vaultIn} onChange={(e) => setVaultIn(e.target.value)} placeholder="Vault address 0x…" spellCheck={false} list="recent-vaults" invalid={vaultIn.length > 0 && !asAddress(vaultIn)} />
+        <datalist id="recent-vaults">{recent.map((r) => <option key={r} value={r} />)}</datalist>
+        <Button kind="primary" disabled={!asAddress(vaultIn)} onClick={() => setVault(asAddress(vaultIn))}>Open</Button>
+        {vault && <Button onClick={() => qc.invalidateQueries()}>{isFetching ? "Refreshing…" : "Refresh"}</Button>}
+        {vault && <Link className="btn" style={{ display: "inline-flex", alignItems: "center" }} href={`/vault/${vault}`}>User view</Link>}
+        <Button kind="ghost" onClick={() => setShowSettings((s) => !s)}>Settings</Button>
+        {isConnected && <Button kind="ghost" onClick={() => disconnect()}>Disconnect</Button>}
+      </div>
+      {connectError && <Note tone="danger">{connectError.message}</Note>}
+      {showSettings && (
+        <div className="settings">
+          <p className="small">RPC: <code>{DEFAULT_RPC}</code> (set NEXT_PUBLIC_RISE_RPC to change)</p>
+          {vault && (
+            <p className="small">
+              History scan starts at block{" "}
+              <input className="input inline" value={fromBlocks[vault.toLowerCase()] ?? ""} onChange={(e) => setFromBlock(vault, e.target.value.replace(/\D/g, ""))} placeholder="auto" />{" "}
+              Use the vault&apos;s deployment block if automatic detection fails.
+            </p>
+          )}
+        </div>
+      )}
+
+      <nav className="tabs console-tabs">
+        {TABS.map((t) => (
+          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>
+        ))}
+      </nav>
+
+      <div className="layout">
+        <main>
+          {needsVault && !vault && <Note>Open a vault above, or create one in Deploy &amp; markets.</Note>}
+          {needsVault && vault && isLoading && <p className="muted">{progress || "Loading vault…"}</p>}
+          {needsVault && error && <Note tone="danger">{(error as Error).message}</Note>}
+          {snap && snap.vault.toLowerCase() !== vault?.toLowerCase() && null}
+          {tab === "Dashboard" && snap && <Dashboard snap={snap} />}
+          {tab === "Curator" && snap && <CuratorPanel snap={snap} />}
+          {tab === "Allocator" && snap && <AllocatorPanel snap={snap} />}
+          {tab === "Sentinel" && snap && <SentinelPanel snap={snap} />}
+          {tab === "Owner" && snap && <OwnerPanel snap={snap} />}
+          {tab === "Deploy & markets" && <DeployPanel snap={snap} />}
+        </main>
+        <QueuePanel vault={vault} />
+      </div>
+    </div>
+  );
+}

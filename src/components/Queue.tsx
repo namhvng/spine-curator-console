@@ -76,9 +76,9 @@ export function QueuePanel({ vault }: { vault?: Address }) {
       )}
       {queue.length > 0 && (
         <>
-          <div className="tabs small-tabs">
+          <div className="seg">
             {(["wallet", "safe", "export"] as const).map((m) => (
-              <button key={m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>
+              <button key={m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
                 {m === "wallet" ? "Wallet" : m === "safe" ? "Safe multisig" : "Export"}
               </button>
             ))}

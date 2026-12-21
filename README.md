@@ -1,4 +1,17 @@
-# Curator Console: Morpho Vault V2 on RISE
+# Spine · Morpho on RISE
+
+Spine's lending site for Morpho on RISE, in the Spine design:
+
+- `/` Earn: curated vaults (Morpho Vault V2), with a vault page to deposit and withdraw.
+- `/borrow` Borrow: the markets those vaults lend to, with a market page to supply collateral, borrow, repay and withdraw.
+- `/curator` the curator console (owner, curator, allocator, sentinel, deploy), with wallet, Safe and export signing.
+
+Which vaults appear: `NEXT_PUBLIC_VAULTS` (comma-separated addresses) plus any vault a visitor opens by address. Extra markets: `NEXT_PUBLIC_MARKETS` (Morpho ids). With no vault configured, Earn and Borrow show a labelled sample vault so the flow can be previewed; it never sends transactions.
+
+Borrowing is capped in the UI at Max LTV = LLTV − 5 points. Curator name shown on the Earn page: `NEXT_PUBLIC_CURATOR_NAME` (default DACM).
+
+Tests: `test/e2e.ts` (console library against real bytecode on anvil), then `test/user-setup.ts` and `test/user-ui.py` (deposit, withdraw, borrow, repay in a browser).
+
 
 A web console for deploying and curating a Morpho Vault V2 on RISE (chain 4153), built by Spine for DACM.
 

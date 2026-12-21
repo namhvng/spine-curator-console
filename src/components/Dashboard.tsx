@@ -20,12 +20,12 @@ export function Dashboard({ snap }: { snap: VaultSnapshot }) {
     <div className="grid">
       <Card title="Overview">
         <div className="stats">
-          <div className="stat"><span>Total assets</span><b>{fmtAmount(snap.totalAssets, d)} {sym}</b></div>
-          <div className="stat"><span>Lent out</span><b>{fmtAmount(allocated, d)} {sym}</b></div>
-          <div className="stat"><span>Idle</span><b>{fmtAmount(snap.idle, d)} {sym}</b></div>
-          <div className="stat"><span>Est. net APY</span><b>{fmtPct(netApy)}</b></div>
-          <div className="stat"><span>Share price</span><b>{fmtAmount(snap.sharePrice, d, 6)}</b></div>
-          <div className="stat"><span>Shares</span><b>{fmtAmount(snap.totalSupply, 18)}</b></div>
+          <div><small>Total assets</small><b>{fmtAmount(snap.totalAssets, d)} {sym}</b></div>
+          <div><small>Lent out</small><b>{fmtAmount(allocated, d)} {sym}</b></div>
+          <div><small>Idle</small><b>{fmtAmount(snap.idle, d)} {sym}</b></div>
+          <div><small>Est. net APY</small><b>{fmtPct(netApy)}</b></div>
+          <div><small>Share price</small><b>{fmtAmount(snap.sharePrice, d, 6)}</b></div>
+          <div><small>Shares</small><b>{fmtAmount(snap.totalSupply, 18)}</b></div>
         </div>
         <KV k="Vault" v={<Addr a={snap.vault} />} />
         <KV k="Asset" v={<><Addr a={snap.asset.address} label={sym} /> ({d} decimals)</>} />

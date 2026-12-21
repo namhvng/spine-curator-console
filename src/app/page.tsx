@@ -1,117 +1,131 @@
 "use client";
-import { useEffect, useState } from "react";
-import { useAccount, useConnect, useDisconnect } from "wagmi";
-import { useQueryClient } from "@tanstack/react-query";
-import { chain, DEFAULT_RPC } from "@/lib/config";
-import { asAddress, short } from "@/lib/format";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { isAddress } from "viem";
+import { useVaults } from "@/lib/useLending";
+import { vaultApy, vaultLiquidity } from "@/lib/user";
 import { useStore } from "@/lib/store";
-import { useSnapshot } from "@/lib/useSnapshot";
 import type { VaultSnapshot } from "@/lib/reader";
-import { Dashboard } from "@/components/Dashboard";
-import { AllocatorPanel, CuratorPanel, OwnerPanel, SentinelPanel } from "@/components/panels";
-import { DeployPanel } from "@/components/Deploy";
-import { QueuePanel } from "@/components/Queue";
-import { Badge, Button, Input, Note } from "@/components/ui";
+import { CuratorCell, Empty, fa, Ic, isStable, NetBox, pct, Stats, tok, usd } from "@/components/spine/kit";
+import { DemoNote, SearchBox } from "@/components/spine/bits";
 
-const TABS = ["Dashboard", "Curator", "Allocator", "Sentinel", "Owner", "Deploy & markets"] as const;
-type Tab = (typeof TABS)[number];
+const usdOf = (v: VaultSnapshot, x: bigint) => (isStable(v.asset.symbol) ? usd(tok(x, v.asset.decimals)) : "");
 
-function rolesOf(snap: VaultSnapshot | undefined, a?: string) {
-  if (!snap || !a) return [];
-  const l = a.toLowerCase();
-  const r: string[] = [];
-  if (snap.owner?.toLowerCase() === l) r.push("Owner");
-  if (snap.curator?.toLowerCase() === l) r.push("Curator");
-  if (snap.allocators.some((x) => x.toLowerCase() === l)) r.push("Allocator");
-  if (snap.sentinels.some((x) => x.toLowerCase() === l)) r.push("Sentinel");
-  return r;
-}
+export default function EarnPage() {
+  const router = useRouter();
+  const { vaults, isDemo, loading, errors } = useVaults();
+  const addUserVault = useStore((s) => s.addUserVault);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState("");
 
-export default function Home() {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  const { address, isConnected } = useAccount();
-  const { connect, connectors, isPending, error: connectError } = useConnect();
-  const { disconnect } = useDisconnect();
-  const vault = useStore((s) => s.vault);
-  const setVault = useStore((s) => s.setVault);
-  const recent = useStore((s) => s.recentVaults);
-  const fromBlocks = useStore((s) => s.fromBlocks);
-  const setFromBlock = useStore((s) => s.setFromBlock);
-  const [vaultIn, setVaultIn] = useState("");
-  const [tab, setTab] = useState<Tab>("Dashboard");
-  const [showSettings, setShowSettings] = useState(false);
-  const { snap, isLoading, error, progress, isFetching } = useSnapshot();
-  const qc = useQueryClient();
-  useEffect(() => setVaultIn(vault ?? ""), [vault]);
+  const qs = q.toLowerCase();
+  const rows = vaults.filter((v) => !qs || `${v.name} ${v.symbol} ${v.asset.symbol} ${v.markets.map((m) => m.collateral.symbol).join(" ")}`.toLowerCase().includes(qs));
+  const stableTotal = (f: (v: VaultSnapshot) => bigint) => vaults.filter((v) => isStable(v.asset.symbol)).reduce((s, v) => s + tok(f(v), v.asset.decimals), 0);
+  const best = [...vaults].sort((a, b) => vaultApy(b).net - vaultApy(a).net)[0];
+  const strategies = new Set(vaults.flatMap((v) => v.caps.filter((c) => c.kind === "market" && c.absoluteCap > BigInt(0)).map((c) => c.id)));
 
-  if (!mounted) return null;
-  const roles = rolesOf(snap, address);
-  const needsVault = tab !== "Deploy & markets";
+  const go = () => {
+    const a = open.trim();
+    if (!isAddress(a)) return;
+    addUserVault(a);
+    router.push(`/vault/${a}`);
+  };
 
   return (
-    <div className="app">
-      <header className="top">
-        <div className="brand">
-          <b>Curator Console</b>
-          <span className="muted">Morpho Vault V2 · RISE ({chain.id})</span>
+    <section className="page wrap">
+      <div className="ph">
+        <div>
+          <h1>
+            Lending markets <span className="badge">{vaults.length} vault{vaults.length === 1 ? "" : "s"}</span>
+          </h1>
+          <p>Compare curated vaults by strategy, liquidity, and net yield.</p>
         </div>
-        <div className="vault-picker">
-          <Input value={vaultIn} onChange={(e) => setVaultIn(e.target.value)} placeholder="Vault address 0x…" spellCheck={false} list="recent-vaults" invalid={vaultIn.length > 0 && !asAddress(vaultIn)} />
-          <datalist id="recent-vaults">{recent.map((r) => <option key={r} value={r} />)}</datalist>
-          <Button kind="primary" disabled={!asAddress(vaultIn)} onClick={() => setVault(asAddress(vaultIn))}>Open</Button>
-          {vault && <Button kind="ghost" onClick={() => qc.invalidateQueries()}>{isFetching ? "Refreshing…" : "Refresh"}</Button>}
-          <Button kind="ghost" onClick={() => setShowSettings((s) => !s)}>Settings</Button>
-        </div>
-        <div className="wallet">
-          {isConnected ? (
-            <>
-              {roles.map((r) => <Badge key={r} tone="ok">{r}</Badge>)}
-              <span className="mono">{short(address)}</span>
-              <Button kind="ghost" onClick={() => disconnect()}>Disconnect</Button>
-            </>
-          ) : (
-            <Button kind="primary" disabled={isPending} onClick={() => connectors[0] && connect({ connector: connectors[0], chainId: chain.id })}>
-              {isPending ? "Connecting…" : "Connect wallet"}
-            </Button>
-          )}
-        </div>
-      </header>
-      {connectError && <Note tone="danger">{connectError.message}</Note>}
-      {showSettings && (
-        <div className="settings">
-          <p className="small">RPC: <code>{DEFAULT_RPC}</code> (set NEXT_PUBLIC_RISE_RPC to change)</p>
-          {vault && (
-            <p className="small">
-              History scan starts at block{" "}
-              <input className="input inline" value={fromBlocks[vault.toLowerCase()] ?? ""} onChange={(e) => setFromBlock(vault, e.target.value.replace(/\D/g, ""))} placeholder="auto" />{" "}
-              Use the vault&apos;s deployment block if automatic detection fails.
-            </p>
-          )}
-        </div>
-      )}
-
-      <nav className="tabs">
-        {TABS.map((t) => (
-          <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
-        ))}
-      </nav>
-
-      <div className="layout">
-        <main>
-          {needsVault && !vault && <Note>Open a vault above, or create one in Deploy &amp; markets.</Note>}
-          {needsVault && vault && isLoading && <p className="muted">{progress || "Loading vault…"}</p>}
-          {needsVault && error && <Note tone="danger">{(error as Error).message}</Note>}
-          {snap && snap.vault.toLowerCase() !== vault?.toLowerCase() && null}
-          {tab === "Dashboard" && snap && <Dashboard snap={snap} />}
-          {tab === "Curator" && snap && <CuratorPanel snap={snap} />}
-          {tab === "Allocator" && snap && <AllocatorPanel snap={snap} />}
-          {tab === "Sentinel" && snap && <SentinelPanel snap={snap} />}
-          {tab === "Owner" && snap && <OwnerPanel snap={snap} />}
-          {tab === "Deploy & markets" && <DeployPanel snap={snap} />}
-        </main>
-        <QueuePanel vault={vault} />
+        <NetBox />
       </div>
-    </div>
+      {isDemo && <DemoNote />}
+      <div className="card">
+        <Stats
+          items={[
+            ["Total deposits", usd(stableTotal((v) => v.totalAssets)), `Across ${vaults.length} vault${vaults.length === 1 ? "" : "s"}`],
+            ["Available liquidity", usd(stableTotal(vaultLiquidity)), "Withdrawable now"],
+            ["Best APY", best && vaultApy(best).net > 0 ? pct(vaultApy(best).net) : "--", best && vaultApy(best).net > 0 ? best.name : "No yield yet", "v"],
+            ["Active strategies", strategies.size, "Markets with a cap"],
+          ]}
+        />
+        <div className="tbar">
+          <SearchBox value={q} onChange={setQ} placeholder="Search vault or asset" label="Search vaults" />
+          <span className="pager">
+            Showing {rows.length} <i>‹ Previous</i> 1 / 1 <i>Next ›</i>
+          </span>
+        </div>
+        <div className="scroll">
+          <table className="tb stack la">
+            <thead>
+              <tr>
+                {["Vault / Asset", "Curator", "Collateral", "Total deposits", "Liquidity", "Net APY"].map((h) => <th key={h}>{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((v) => {
+                const href = `/vault/${v.vault}`;
+                const colls = [...new Set(v.markets.filter((m) => m.vaultSupply > BigInt(0) || v.caps.some((c) => c.idData === m.capIdData && c.absoluteCap > BigInt(0))).map((m) => m.collateral.symbol))];
+                const liq = vaultLiquidity(v);
+                return (
+                  <tr key={v.vault} className="lnk" onClick={() => router.push(href)}>
+                    <td data-l="Vault / Asset">
+                      <Link className="asset" href={href} onClick={(e) => e.stopPropagation()}>
+                        <Ic s={v.asset.symbol} />
+                        <div>
+                          {v.name || "Unnamed vault"}
+                          <small>
+                            {v.asset.symbol} · {v.symbol}
+                          </small>
+                        </div>
+                      </Link>
+                    </td>
+                    <td data-l="Curator"><CuratorCell /></td>
+                    <td data-l="Collateral">
+                      <span className="ics">{colls.length ? colls.map((c) => <Ic key={c} s={c} z={24} />) : "—"}</span>
+                    </td>
+                    <td data-l="Total deposits">
+                      {fa(v.totalAssets, v.asset.decimals, v.asset.symbol)}
+                      <br />
+                      <small className="mute">{usdOf(v, v.totalAssets)}</small>
+                    </td>
+                    <td data-l="Liquidity">
+                      {fa(liq, v.asset.decimals, v.asset.symbol)}
+                      <br />
+                      <small className="mute">{usdOf(v, liq)}</small>
+                    </td>
+                    <td data-l="Net APY" className="green">{pct(vaultApy(v).net)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {rows.length === 0 && (
+            <Empty>
+              <b>{loading ? "Loading vaults…" : "No vaults found."}</b>
+              {loading ? "" : "Try another search, or open a vault by address below."}
+            </Empty>
+          )}
+        </div>
+        {errors.map((e) => (
+          <p key={e.address} className="err" style={{ padding: "0 16px" }}>
+            {e.address.slice(0, 10)}…: {e.message}
+          </p>
+        ))}
+        <div className="open-by">
+          <input value={open} onChange={(e) => setOpen(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} placeholder="Open a vault by address 0x…" spellCheck={false} aria-label="Vault address" />
+          <button className="sbtn" disabled={!isAddress(open.trim())} onClick={go}>
+            Open vault
+          </button>
+        </div>
+      </div>
+      <p className="mute" style={{ fontSize: 13, marginTop: 12 }}>
+        Morpho Vault V2 on RISE. Deposits go to the vault&apos;s liquidity market; the curator&apos;s caps decide where the rest can be lent.
+      </p>
+    </section>
   );
 }

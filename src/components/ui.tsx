@@ -63,7 +63,8 @@ export function Button({ children, onClick, disabled, kind, title }: { children:
 }
 
 export function Badge({ children, tone }: { children: ReactNode; tone?: "ok" | "warn" | "danger" | "muted" }) {
-  return <span className={`badge ${tone ? `badge-${tone}` : ""}`}>{children}</span>;
+  const cls = tone === "ok" ? "tag g" : tone === "warn" ? "tag a" : tone === "danger" ? "tag r" : "badge";
+  return <span className={cls}>{children}</span>;
 }
 
 export function Addr({ a, label }: { a?: string; label?: string }) {

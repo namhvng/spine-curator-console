@@ -9,7 +9,7 @@ import { publicAllocatorAbi } from "./abis/publicAllocatorAbi";
 import { adapterFactoryAbi } from "./abis/adapterFactoryAbi";
 import { ADDR } from "./config";
 import { ADAPTER_SELECTORS, VAULT_SELECTORS } from "./actions";
-import { adapterIdData, capId, collateralIdData, marketIdData, marketParamsComponents, morphoMarketId, type MarketParams } from "./ids";
+import { adapterIdData, capId, collateralIdData, decodeMarketData, marketIdData, marketParamsComponents, morphoMarketId, type MarketParams } from "./ids";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Call = { address: Address; abi: Abi | readonly unknown[]; functionName: string; args?: readonly unknown[] };
@@ -178,7 +178,9 @@ export async function readVault(
   vault: Address,
   fromBlock: bigint | undefined,
   onProgress?: (msg: string) => void,
+  opts: { history?: boolean } = {},
 ): Promise<VaultSnapshot> {
+  const withHistory = opts.history !== false;
   const v = (functionName: string, args?: readonly unknown[]) => ({ address: vault, abi: vaultV2Abi, functionName, args });
   onProgress?.("Reading vault");
   const base = await readMany(client, [
@@ -224,6 +226,7 @@ export async function readVault(
   let logsFrom = fromBlock;
   let logsError: string | undefined;
   try {
+    if (!withHistory) throw new Error("history skipped");
     if (logsFrom === undefined) {
       onProgress?.("Finding the vault's deployment block");
       logsFrom = await findDeployBlock(client, vault);
@@ -253,7 +256,7 @@ export async function readVault(
       if (l.eventName === "Accept" || l.eventName === "Revoke") submitted.delete(`${l.address}:${a.data}`);
     }
   } catch (e: any) {
-    logsError = e?.shortMessage || e?.message || String(e);
+    if (withHistory) logsError = e?.shortMessage || e?.message || String(e);
   }
 
   // Pending items from logs are confirmed against executableAt on chain.
@@ -279,6 +282,8 @@ export async function readVault(
       if (p) marketById.set(id, { loanToken: p[0] ?? p.loanToken, collateralToken: p[1] ?? p.collateralToken, oracle: p[2] ?? p.oracle, irm: p[3] ?? p.irm, lltv: p[4] ?? p.lltv });
     });
   }
+  const liq = decodeMarketData((liquidityData ?? "0x") as Hex);
+  if (liq) marketById.set(morphoMarketId(liq), liq);
   // Always include the ids for each adapter, so empty vaults still show the adapter cap row.
   for (const ad of adapters) idDatas.set(capId(adapterIdData(ad.address)), adapterIdData(ad.address));
   for (const idData of idDatas.values()) {
