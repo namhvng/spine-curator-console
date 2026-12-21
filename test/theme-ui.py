@@ -1,0 +1,15 @@
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    page = b.new_page(viewport={"width": 1400, "height": 900}, color_scheme="dark")
+    errs=[]; page.on("pageerror", lambda e: errs.append(str(e))); page.on("console", lambda m: "hydrat" in m.text.lower() and errs.append(m.text))
+    page.goto("http://localhost:3000/borrow", wait_until="networkidle"); page.wait_for_timeout(1500)
+    bg = lambda: page.evaluate("getComputedStyle(document.body).backgroundColor")
+    print("OS dark, default:", bg(), page.locator(".thm").inner_text())
+    page.screenshot(path="/home/claude/shots/t1-light.png")
+    page.click(".thm"); page.wait_for_timeout(300)
+    print("after toggle:", bg(), page.locator(".thm").inner_text())
+    page.reload(wait_until="networkidle"); page.wait_for_timeout(800)
+    print("after reload:", bg(), page.locator(".thm").inner_text())
+    page.screenshot(path="/home/claude/shots/t2-dark.png")
+    print("errors:", errs); b.close()

@@ -139,3 +139,4 @@ footer{border-top:1px solid var(--line);background:var(--card);font-size:13px;co
 footer .wrap{display:flex;justify-content:space-between;gap:10px;padding-block:12px;flex-wrap:wrap}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:min(92vw,560px);padding:11px 16px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
 #toast.on{opacity:1}#toast.bad{background:#ce2c31;color:#fff}
+.thm{height:36px;padding:0 12px;border-radius:99px;border:1px solid var(--line2);background:var(--card);color:var(--ink);font-size:13px;font-weight:500;white-space:nowrap}

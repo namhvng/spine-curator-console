@@ -51,6 +51,7 @@ export function Header() {
       <span className="net" title="Network: RISE">
         <NetGlyph />
       </span>
+      <ThemeButton />
       <div className="acct" ref={ref}>
         {!mounted ? (
           <button className="acctBtn">Connect wallet</button>
@@ -80,6 +81,27 @@ export function Header() {
         )}
       </div>
     </header>
+  );
+}
+
+/** SpineSim's theme switch: light by default, remembered per browser. */
+function ThemeButton() {
+  const [dark, setDark] = useState(false);
+  useEffect(() => setDark(document.documentElement.style.colorScheme === "dark"), []);
+  const flip = () => {
+    const next = dark ? "light" : "dark";
+    document.documentElement.style.colorScheme = next;
+    try {
+      localStorage.setItem("spine-theme", next);
+    } catch {
+      /* storage off */
+    }
+    setDark(!dark);
+  };
+  return (
+    <button className="thm" onClick={flip} aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}>
+      {dark ? "☀ Light" : "☾ Dark"}
+    </button>
   );
 }
 
