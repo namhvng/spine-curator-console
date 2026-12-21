@@ -7,13 +7,10 @@ import { useWalletActions } from "@/lib/wallet";
 import { chain } from "@/lib/config";
 import { NetGlyph, shortAddr } from "./kit";
 
+/** Spine's mark, from spine.finance (lightFav.svg). */
 export function SpineMark() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-      <rect x="2" y="2" width="22" height="22" rx="7" fill="#6e56cf" />
-      <path d="M8 17V9l5 5 5-5v8" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/spine-mark.svg" width={26} height={26} alt="" aria-hidden="true" />;
 }
 
 export function Header() {

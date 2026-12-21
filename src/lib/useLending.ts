@@ -1,7 +1,7 @@
 "use client";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { Address, Hex, PublicClient } from "viem";
-import { isAddress, isHex } from "viem";
+import { isAddress, isHex, zeroAddress } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 import { readVault, type VaultSnapshot } from "./reader";
 import { readBorrowPosition, readMarketDetail, readVaultUser, type MarketDetail } from "./user";
@@ -51,8 +51,12 @@ export function useVaults() {
       refetchInterval: 30_000,
     })),
   });
-  const vaults = qs.map((q) => q.data).filter((x): x is VaultSnapshot => Boolean(x));
-  const errors = qs.map((q, i) => (q.error ? { address: addrs[i], message: (q.error as Error).message } : undefined)).filter(Boolean) as { address: Address; message: string }[];
+  const userVaults = useStore((st) => st.userVaults);
+  const chosen = (a: string) => isListedVault(a) || userVaults.some((u) => u.toLowerCase() === a.toLowerCase());
+  // Vaults the indexer found on their own are only shown once they look set up (known asset, a curator).
+  const usable = (v: VaultSnapshot) => chosen(v.vault) || (v.asset.symbol !== "?" && v.curator !== zeroAddress);
+  const vaults = qs.map((q) => q.data).filter((x): x is VaultSnapshot => Boolean(x) && usable(x!));
+  const errors = qs.map((q, i) => (q.error && chosen(addrs[i]) ? { address: addrs[i], message: (q.error as Error).message } : undefined)).filter(Boolean) as { address: Address; message: string }[];
   return { vaults, configured: addrs.length, loading: qs.some((q) => q.isLoading), errors };
 }
 
