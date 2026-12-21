@@ -8,6 +8,8 @@ Spine's lending site for Morpho on RISE, in the Spine design:
 
 Which vaults appear: `NEXT_PUBLIC_VAULTS` (comma-separated addresses) plus any vault a visitor opens by address. Extra markets: `NEXT_PUBLIC_MARKETS` (Morpho ids). Everything shown is read live from RISE; with no vault configured the pages are empty until one is opened by address.
 
+Wallet: set `NEXT_PUBLIC_PRIVY_APP_ID` (and optionally `NEXT_PUBLIC_PRIVY_CLIENT_ID`) to use Privy login (wallets, email, Google, embedded wallets on RISE). Without it the site uses the browser wallet. Add the site domain to the Privy app's allowed origins.
+
 Borrowing is capped in the UI at Max LTV = LLTV − 5 points. Curator name shown on the Earn page: `NEXT_PUBLIC_CURATOR_NAME` (default DACM).
 
 Tests: `test/e2e.ts` (console library against real bytecode on anvil), then `test/user-setup.ts` and `test/user-ui.py` (deposit, withdraw, borrow, repay in a browser).

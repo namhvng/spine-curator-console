@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useAccount, useConnect, useDisconnect } from "wagmi";
+import { useAccount, useConnect } from "wagmi";
+import { useWalletActions } from "@/lib/wallet";
 import { NetBox } from "@/components/spine/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_RPC } from "@/lib/config";
@@ -34,7 +35,7 @@ export default function CuratorPage() {
   useEffect(() => setMounted(true), []);
   const { address, isConnected } = useAccount();
   const { error: connectError } = useConnect();
-  const { disconnect } = useDisconnect();
+  const { disconnect } = useWalletActions();
   const vault = useStore((s) => s.vault);
   const setVault = useStore((s) => s.setVault);
   const recent = useStore((s) => s.recentVaults);

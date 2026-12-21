@@ -1,6 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
-import { useAccount, useConnect, useSwitchChain } from "wagmi";
+import { useAccount, useSwitchChain } from "wagmi";
+import { useWalletActions } from "@/lib/wallet";
 import { chain } from "@/lib/config";
 import type { Step, StepState } from "@/lib/useTxFlow";
 
@@ -47,10 +48,10 @@ export function TxSteps({ steps, state, error }: { steps: Step[]; state: StepSta
 /** Before an action: connect a wallet, then make sure it is on RISE. */
 export function useWalletGate() {
   const { isConnected, chainId, address } = useAccount();
-  const { connect, connectors, isPending } = useConnect();
+  const { connect, connecting: isPending } = useWalletActions();
   const { switchChain } = useSwitchChain();
   if (!isConnected)
-    return { ready: false as const, address, label: isPending ? "Connecting…" : "Connect wallet", act: () => connectors[0] && connect({ connector: connectors[0], chainId: chain.id }) };
+    return { ready: false as const, address, label: isPending ? "Connecting…" : "Connect wallet", act: () => connect() };
   if (chainId !== chain.id) return { ready: false as const, address, label: "Switch to RISE", act: () => switchChain({ chainId: chain.id }) };
   return { ready: true as const, address, label: "", act: () => {} };
 }

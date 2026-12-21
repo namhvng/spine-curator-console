@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
+import { useAccount, useSwitchChain } from "wagmi";
+import { useWalletActions } from "@/lib/wallet";
 import { chain } from "@/lib/config";
 import { NetGlyph, shortAddr } from "./kit";
 
@@ -20,8 +21,7 @@ export function Header() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const { address, isConnected, chainId } = useAccount();
-  const { connect, connectors, isPending } = useConnect();
-  const { disconnect } = useDisconnect();
+  const { connect, disconnect, connecting: isPending } = useWalletActions();
   const { switchChain } = useSwitchChain();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -55,7 +55,7 @@ export function Header() {
         {!mounted ? (
           <button className="acctBtn">Connect wallet</button>
         ) : !isConnected ? (
-          <button className="acctBtn" disabled={isPending} onClick={() => connectors[0] && connect({ connector: connectors[0], chainId: chain.id })}>
+          <button className="acctBtn" disabled={isPending} onClick={() => connect()}>
             <WalletGlyph />
             {isPending ? "Connecting…" : "Connect wallet"}
           </button>
