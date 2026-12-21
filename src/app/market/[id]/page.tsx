@@ -1,5 +1,5 @@
 "use client";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { Address } from "viem";
 import { encodeFunctionData, formatUnits, parseUnits } from "viem";
@@ -10,9 +10,14 @@ import { useBorrowPosition, useMarket } from "@/lib/useLending";
 import { lif, maxLtv, type MarketDetail } from "@/lib/user";
 import { useStore } from "@/lib/store";
 import { useTxFlow, type Step } from "@/lib/useTxFlow";
-import { Box, Empty, fa, fmt, fmtP, Ic, isStable, Kv, lp, parseAmt, pct, Seg, shortAddr, Stats, Tk, tok, usd } from "@/components/spine/kit";
+import { Box, Empty, fa, fmt, fmtP, Ic, isStable, Kv, lp, parseAmt, pct, Seg, shortAddr, Stats, Tabs, Tk, tok, usd } from "@/components/spine/kit";
 import { Back, TxSteps, useWalletGate } from "@/components/spine/bits";
 import { RateCurve } from "@/components/spine/RateCurve";
+import { LineChart } from "@/components/spine/LineChart";
+import { ActivityTable } from "@/components/spine/Activity";
+import { AlertsCard } from "@/components/spine/AlertsCard";
+import { ago, useApi, type ApiEvent } from "@/lib/api";
+import { useAccount } from "wagmi";
 
 export default function MarketPage() {
   const { id } = useParams<{ id: string }>();
@@ -55,6 +60,14 @@ function MarketView({ m }: { m: MarketDetail }) {
   const { data: pos } = useBorrowPosition(m);
   const p0: Pos = { c: tok(pos?.collateral, C.decimals), d: tok(pos?.borrowAssets, L.decimals) };
   const h0 = hfOf(p0, price, lltv);
+  const router = useRouter();
+  const { address } = useAccount();
+  const [perf, setPerf] = useState<"b" | "s" | "u" | "curve">("b");
+  const [ptab, setPtab] = useState<"bor" | "sup" | "act">("bor");
+  const hist = useApi<{ points: { ts: string; borrow_apy: number; supply_apy: number; utilization: number }[] }>(`/api/market/${m.id}/history?days=90`, 120_000);
+  const positions = useApi<{ borrowers: { account: string; collateral: string; debt: string; hf: number | null }[]; suppliers: { account: string; assets: string; isVault: boolean; vault?: string }[] }>(ptab !== "act" ? `/api/market/${m.id}/positions` : undefined);
+  const activity = useApi<{ events: ApiEvent[] }>(ptab === "act" ? `/api/market/${m.id}/activity?limit=50` : undefined);
+  const mine = useApi<{ events: ApiEvent[] }>(address ? `/api/market/${m.id}/activity?account=${address}&limit=5` : undefined);
 
   return (
     <section className="page wrap">
@@ -88,9 +101,7 @@ function MarketView({ m }: { m: MarketDetail }) {
                 <h2>Market performance</h2>
                 <p>Borrow rate, supply rate, utilization and the rate curve</p>
               </div>
-              <div className="seg">
-                <button className="on">Rate curve</button>
-              </div>
+              <Seg value={perf} onChange={setPerf} options={[["b", "Borrow APY"], ["s", "Supply APY"], ["u", "Utilization"], ["curve", "Rate curve"]]} />
             </div>
             <Stats
               items={[
@@ -101,8 +112,76 @@ function MarketView({ m }: { m: MarketDetail }) {
               ]}
             />
             <div className="chart">
-              <div className="lab">Rate curve: borrow and supply APY against utilization</div>
-              <RateCurve rateAtTarget={m.rateAtTargetApr} utilization={m.utilization} fee={Number(m.fee) / 1e18} />
+              <div className="lab">{{ b: "Borrow APY", s: "Supply APY", u: "Utilization", curve: "Rate curve: borrow and supply APY against utilization" }[perf]}</div>
+              {perf === "curve" ? (
+                <RateCurve rateAtTarget={m.rateAtTargetApr} utilization={m.utilization} fee={Number(m.fee) / 1e18} />
+              ) : (
+                <LineChart
+                  points={(hist.data?.points ?? []).map((p) => ({ t: Number(p.ts), v: Number(perf === "b" ? p.borrow_apy : perf === "s" ? p.supply_apy : p.utilization) }))}
+                  format={(v) => pct(v)}
+                  zero
+                  empty={hist.unavailable ? "History appears once the site's database is connected" : undefined}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="ch-h" style={{ border: 0, paddingBottom: 6 }}>
+              <div>
+                <h2>Positions</h2>
+                <p>Borrowers, their health, and who supplies the liquidity</p>
+              </div>
+              {positions.data && <span className="badge">{positions.data.borrowers.length} borrower{positions.data.borrowers.length === 1 ? "" : "s"}</span>}
+            </div>
+            <Tabs value={ptab} onChange={setPtab} options={[["bor", "Borrowers"], ["sup", "Suppliers"], ["act", "Activity"]]} />
+            <div className="scroll">
+              {ptab === "act" ? (
+                <ActivityTable events={activity.data?.events} unavailable={activity.unavailable} unit={(e) => (e.kind.includes("collateral") ? { decimals: C.decimals, symbol: C.symbol } : { decimals: L.decimals, symbol: L.symbol })} empty="Supplies, borrows, repayments and liquidations show up here." />
+              ) : positions.unavailable ? (
+                <Empty><b>Positions aren&apos;t connected yet.</b>They appear once the site&apos;s database is set up.</Empty>
+              ) : !positions.data ? (
+                <Empty><b>Loading…</b></Empty>
+              ) : ptab === "bor" ? (
+                positions.data.borrowers.length ? (
+                  <table className="tb stack">
+                    <thead><tr>{["Account", "Collateral", "Debt", "LTV", "Health", "Liq. price"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+                    <tbody>
+                      {positions.data.borrowers.map((b) => {
+                        const c = tok(BigInt(b.collateral), C.decimals), d = tok(BigInt(b.debt), L.decimals);
+                        const hf = b.hf ?? Infinity;
+                        return (
+                          <tr key={b.account}>
+                            <td data-l="Account"><code>{shortAddr(b.account)}</code>{address && b.account === address.toLowerCase() && <> <span className="tag v">you</span></>}</td>
+                            <td data-l="Collateral">{fmt(c)} {C.symbol}</td>
+                            <td data-l="Debt">{fmt(d)} {L.symbol}</td>
+                            <td data-l="LTV">{pct(ltvOf({ c, d }, price), 1)}</td>
+                            <td data-l="Health" className={hfCls(hf)}>{hfTxt(hf)}</td>
+                            <td data-l="Liq. price">{d > 0 && c > 0 ? `${fmtP(d / (c * lltv))}` : "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : <Empty><b>No borrowers yet.</b>Open a position on the right.</Empty>
+              ) : positions.data.suppliers.length ? (
+                <table className="tb stack">
+                  <thead><tr>{["Supplier", "Supplied", "Share", "Can withdraw now"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+                  <tbody>
+                    {positions.data.suppliers.map((x) => {
+                      const amt = tok(BigInt(x.assets), L.decimals), tot = tok(m.totalSupplyAssets, L.decimals), free = tok(m.liquidity, L.decimals);
+                      return (
+                        <tr key={x.account} className={x.vault ? "lnk" : ""} onClick={() => x.vault && router.push(`/vault/${x.vault}`)}>
+                          <td data-l="Supplier"><code>{shortAddr(x.vault ?? x.account)}</code>{x.isVault && <> <span className="tag v">vault</span></>}</td>
+                          <td data-l="Supplied">{fmt(amt)} {L.symbol}</td>
+                          <td data-l="Share">{pct(tot ? amt / tot : 0, 1)}</td>
+                          <td data-l="Can withdraw now">{fmt(Math.min(amt, free))} {L.symbol}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              ) : <Empty><b>No suppliers.</b>A vault supplies this market once it has a cap and deposits.</Empty>}
             </div>
           </div>
 
@@ -127,6 +206,7 @@ function MarketView({ m }: { m: MarketDetail }) {
 
         <aside>
           <BorrowPanel m={m} />
+          <AlertsCard />
           <div className="card posc">
             <div className="ph2">
               <h2>Your position</h2>
@@ -138,6 +218,16 @@ function MarketView({ m }: { m: MarketDetail }) {
             <Kv k="LTV" v={`${pct(ltvOf(p0, price), 2)} of ${lp(lltv)}`} />
             <Kv k="Health factor" v={<span className={hfCls(h0)}>{hfTxt(h0)}</span>} />
             <Kv k="Liquidation price" v={p0.d > 0 && p0.c > 0 ? `${fmtP(p0.d / (p0.c * lltv))} ${L.symbol}` : "—"} />
+            {mine.data && mine.data.events.length > 0 && (
+              <>
+                <div className="imp" style={{ padding: "4px 16px 0" }}>Your activity</div>
+                {mine.data.events.map((e) => {
+                  const coll = e.kind.includes("collateral");
+                  const label = { supply_collateral: "Added collateral", withdraw_collateral: "Removed collateral", borrow: "Borrowed", repay: "Repaid", liquidate: "Liquidated", supply: "Supplied", withdraw: "Withdrew" }[e.kind] ?? e.kind;
+                  return <Kv key={`${e.tx}-${e.log_index}`} k={`${label} · ${ago(e.ts)}`} v={e.assets ? `${fmt(tok(BigInt(e.assets), coll ? C.decimals : L.decimals))} ${coll ? C.symbol : L.symbol}` : "—"} />;
+                })}
+              </>
+            )}
           </div>
         </aside>
       </div>

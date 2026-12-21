@@ -7,7 +7,7 @@ import { encodeFunctionData, formatUnits, parseUnits, zeroAddress } from "viem";
 import { vaultV2Abi } from "@/lib/abis/vaultV2Abi";
 import { erc20Abi } from "@/lib/abis/erc20Abi";
 import { decodeMarketData, morphoMarketId } from "@/lib/ids";
-import { useVault, useVaultPosition } from "@/lib/useLending";
+import { isListedVault, useVault, useVaultPosition } from "@/lib/useLending";
 import { depositCapacity, previewShares, vaultApy, vaultLiquidity } from "@/lib/user";
 import { useStore } from "@/lib/store";
 import { useTxFlow, type Step } from "@/lib/useTxFlow";
@@ -15,6 +15,10 @@ import { EXPLORER } from "@/lib/config";
 import type { VaultSnapshot } from "@/lib/reader";
 import { Box, CuratorCell, Empty, fa, fmt, fmtP, Ic, isStable, Kv, lp, Meter, nf, parseAmt, Pair, pct, Seg, shortAddr, Stats, Tabs, Tk, tok, usd } from "@/components/spine/kit";
 import { Back, TxSteps, useWalletGate } from "@/components/spine/bits";
+import { LineChart } from "@/components/spine/LineChart";
+import { ActivityTable } from "@/components/spine/Activity";
+import { ago, useApi, type ApiEvent } from "@/lib/api";
+import { useAccount } from "wagmi";
 
 const MAX = BigInt(2) ** BigInt(255);
 
@@ -53,6 +57,12 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
   const liqMarket = decodeMarketData(snap.liquidityData);
   const liqId = liqMarket ? morphoMarketId(liqMarket) : undefined;
   const [tab, setTab] = useState<"alloc" | "exp" | "caps">("alloc");
+  const [perf, setPerf] = useState<"apy" | "ta" | "sp" | "ut">("apy");
+  const [dtab, setDtab] = useState<"cfg" | "tx" | "cur">("cfg");
+  const hist = useApi<{ points: { ts: string; total_assets: string; share_price: string; net_apy: number; utilization: number }[] }>(`/api/vault/${snap.vault}/history?days=90`, 120_000);
+  const flows = useApi<{ events: ApiEvent[] }>(dtab === "tx" ? `/api/vault/${snap.vault}/activity?kind=flows&limit=50` : undefined);
+  const curatorLog = useApi<{ events: ApiEvent[] }>(dtab === "cur" ? `/api/vault/${snap.vault}/activity?kind=curator&limit=50` : undefined);
+  const unit = () => ({ decimals: a.decimals, symbol: a.symbol });
 
   const capOf = (idData: string) => snap.caps.find((c) => c.idData === idData);
   const markets = [...snap.markets].sort((x, y) => Number(y.vaultSupply - x.vaultSupply));
@@ -95,8 +105,9 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
             <div className="ch-h">
               <div>
                 <h2>Vault performance</h2>
-                <p>Yield, deposits, share price and capital utilization right now</p>
+                <p>Yield, deposits, share price and capital utilization over time</p>
               </div>
+              <Seg value={perf} onChange={setPerf} options={[["apy", "APY"], ["ta", "Deposits"], ["sp", "Share price"], ["ut", "Utilization"]]} />
             </div>
             <Stats
               items={[
@@ -106,7 +117,16 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
                 ["Share price", fmtP(tok(snap.sharePrice, a.decimals)), `${a.symbol} per ${snap.symbol}`],
               ]}
             />
-            <div className="stats" style={{ borderBottom: 0 }}>
+            <div className="chart">
+              <div className="lab">{{ apy: "Vault APY (net)", ta: `Total deposits, ${a.symbol}`, sp: "Share price", ut: "Utilization" }[perf]}</div>
+              <LineChart
+                points={(hist.data?.points ?? []).map((p) => ({ t: Number(p.ts), v: perf === "apy" ? Number(p.net_apy) : perf === "ta" ? tok(BigInt(p.total_assets), a.decimals) : perf === "sp" ? tok(BigInt(p.share_price), a.decimals) : Number(p.utilization) }))}
+                format={(v) => (perf === "apy" || perf === "ut" ? pct(v) : perf === "sp" ? fmtP(v) : fmt(v))}
+                zero={perf === "ta" || perf === "ut"}
+                empty={hist.unavailable ? "History appears once the site's database is connected" : undefined}
+              />
+            </div>
+            <div className="stats" style={{ borderBottom: 0, borderTop: "1px solid var(--line)" }}>
               <div>
                 <small>Gross APY</small>
                 <b className="green">{pct(apy.gross)}</b>
@@ -262,12 +282,16 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
           </div>
 
           <div className="card">
+            <Tabs value={dtab} onChange={setDtab} options={[["cfg", "Vault details"], ["tx", "Transactions"], ["cur", "Curator activity"]]} />
+            {dtab === "tx" && <div className="scroll"><ActivityTable events={flows.data?.events} unavailable={flows.unavailable} unit={unit} empty="Deposits and withdrawals show up here." /></div>}
+            {dtab === "cur" && <div className="scroll"><ActivityTable events={curatorLog.data?.events} unavailable={curatorLog.unavailable} unit={unit} empty="Cap changes, allocations and role changes show up here." /></div>}
+            {dtab === "cfg" && (
             <div className="cfg">
               <h3>Vault configuration</h3>
               <Box l="Asset"><Tk s={a.symbol} /></Box>
               <Box l="Vault address"><a href={`${EXPLORER}/address/${snap.vault}`} target="_blank" rel="noreferrer"><code>{shortAddr(snap.vault)}</code></a></Box>
               <Box l="Version">Morpho Vault V2</Box>
-              <Box l="Curator"><CuratorCell z={18} /></Box>
+              <Box l="Curator"><CuratorCell z={18} listed={isListedVault(snap.vault)} curator={snap.curator} /></Box>
               <Box l="Owner"><code>{shortAddr(snap.owner)}</code></Box>
               <Box l="Performance fee">{lp(Number(snap.performanceFee) / 1e18)}</Box>
               <Box l="Management fee">{pct((Number(snap.managementFee) / 1e18) * 31_536_000, 2)} / yr</Box>
@@ -277,6 +301,7 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
               <Box l="Fee change timelock">{dur(tl("setPerformanceFee"))}</Box>
               <Box l="Access">{gated ? "Gated" : "Open to anyone"}</Box>
             </div>
+            )}
           </div>
         </div>
 
@@ -294,6 +319,8 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
 
 function Position({ snap }: { snap: VaultSnapshot }) {
   const { data: pos } = useVaultPosition(snap);
+  const { address } = useAccount();
+  const mine = useApi<{ events: ApiEvent[] }>(address ? `/api/vault/${snap.vault}/activity?kind=flows&account=${address}&limit=5` : undefined);
   const a = snap.asset;
   const has = pos && pos.shares > BigInt(0);
   return (
@@ -307,6 +334,14 @@ function Position({ snap }: { snap: VaultSnapshot }) {
       <Kv k="Share of vault" v={pct(pos && snap.totalSupply > BigInt(0) ? Number(pos.shares) / Number(snap.totalSupply) : 0, 3)} />
       <Kv k="Wallet balance" v={fa(pos?.walletBalance, a.decimals, a.symbol)} />
       <Kv k="Projected yearly earnings" v={fa(pos ? (pos.assets * BigInt(Math.round(vaultApy(snap).net * 1e6))) / BigInt(1e6) : undefined, a.decimals, a.symbol)} />
+      {mine.data && mine.data.events.length > 0 && (
+        <>
+          <div className="imp" style={{ padding: "4px 16px 0" }}>Your activity</div>
+          {mine.data.events.map((e) => (
+            <Kv key={`${e.tx}-${e.log_index}`} k={`${e.kind === "deposit" ? "Deposited" : "Withdrew"} · ${ago(e.ts)}`} v={fa(e.assets ? BigInt(e.assets) : undefined, a.decimals, a.symbol)} />
+          ))}
+        </>
+      )}
     </div>
   );
 }

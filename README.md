@@ -12,7 +12,15 @@ Wallet: set `NEXT_PUBLIC_PRIVY_APP_ID` (and optionally `NEXT_PUBLIC_PRIVY_CLIENT
 
 Borrowing is capped in the UI at Max LTV = LLTV − 5 points. Curator name shown on the Earn page: `NEXT_PUBLIC_CURATOR_NAME` (default DACM).
 
-Tests: `test/e2e.ts` (console library against real bytecode on anvil), then `test/user-setup.ts` and `test/user-ui.py` (deposit, withdraw, borrow, repay in a browser).
+History, alerts and error monitoring (server side, needs Postgres):
+
+- `DATABASE_URL` — Postgres (Neon or Prisma Postgres from the Vercel Marketplace). Tables are created on first use.
+- The `index` schedule (vercel.json) runs every 15 minutes: indexes Morpho and Vault V2 events on RISE (vault and market discovery, deposits, withdrawals, borrows, liquidations, curator actions), snapshots vault and market state for the charts (every `SNAPSHOT_EVERY_SEC`, default 600), and sends Telegram alerts. Page reads also top the index up in the background when it is over a minute old.
+- Optional: `RISE_RPC_URL` (private RPC for the server), `INDEX_START_BLOCK` (skip the search for Morpho's deployment block; needs an archive RPC otherwise), `INDEX_MAX_BLOCK_RANGE`.
+- `TELEGRAM_BOT_TOKEN` — the alerts bot from @BotFather. The webhook is registered automatically on the next scheduled run. Users link a wallet by signing a message on a market page. Commands: /status, /threshold 1.2, /stop.
+- `TELEGRAM_ADMIN_CHAT_IDS` — chats that get error reports (send /whoami to the bot to find the id; /errors lists recent ones). Browser crashes, failed transactions and server errors are stored in the `errors` table either way.
+
+Tests: `test/e2e.ts` (console library against real bytecode on anvil), then `test/user-setup.ts` and `test/user-ui.py`; `test/pg-server.mjs` + `test/indexer-test.ts` for the indexer, alerts and error reports (deposit, withdraw, borrow, repay in a browser).
 
 
 A web console for deploying and curating a Morpho Vault V2 on RISE (chain 4153), built by Spine for DACM.

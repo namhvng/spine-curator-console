@@ -61,11 +61,13 @@ export function Tk({ s }: { s: string }) {
 }
 
 export const CURATOR_NAME = process.env.NEXT_PUBLIC_CURATOR_NAME || "DACM";
-export function CuratorCell({ z = 24 }: { z?: number }) {
+/** The curator's name for vaults Spine lists (NEXT_PUBLIC_VAULTS); otherwise the curator's address. */
+export function CuratorCell({ z = 24, listed = true, curator }: { z?: number; listed?: boolean; curator?: string }) {
+  const label = listed ? CURATOR_NAME : shortAddr(curator);
   return (
     <span className="asset" style={{ gap: 8, display: "inline-flex" }}>
-      <span className="ic" style={{ width: z, height: z, fontSize: Math.round(z * 0.46), background: "#1f2937" }}>{CURATOR_NAME.slice(0, 1)}</span>
-      {CURATOR_NAME}
+      <span className="ic" style={{ width: z, height: z, fontSize: Math.round(z * 0.46), background: "#1f2937" }}>{listed ? CURATOR_NAME.slice(0, 1) : "?"}</span>
+      {label}
     </span>
   );
 }

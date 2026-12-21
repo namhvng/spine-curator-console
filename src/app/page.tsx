@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { isAddress } from "viem";
-import { useVaults } from "@/lib/useLending";
+import { isListedVault, useVaults } from "@/lib/useLending";
 import { vaultApy, vaultLiquidity } from "@/lib/user";
 import { useStore } from "@/lib/store";
 import type { VaultSnapshot } from "@/lib/reader";
@@ -83,7 +83,7 @@ export default function EarnPage() {
                         </div>
                       </Link>
                     </td>
-                    <td data-l="Curator"><CuratorCell /></td>
+                    <td data-l="Curator"><CuratorCell listed={isListedVault(v.vault)} curator={v.curator} /></td>
                     <td data-l="Collateral">
                       <span className="ics">{colls.length ? colls.map((c) => <Ic key={c} s={c} z={24} />) : "—"}</span>
                     </td>

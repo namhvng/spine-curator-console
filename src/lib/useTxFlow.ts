@@ -7,6 +7,7 @@ import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { chain } from "./config";
 import { vaultV2Abi } from "./abis/vaultV2Abi";
 import { morphoAbi } from "./abis/morphoAbi";
+import { reportError } from "./api";
 
 export type Step = { label: string; to: Address; data: Hex };
 export type StepState = "todo" | "now" | "done" | "fail";
@@ -60,7 +61,9 @@ export function useTxFlow() {
         setState((s) => s.map((x, j) => (j === i ? "done" : x)));
       } catch (e) {
         setState((s) => s.map((x, j) => (j === i ? "fail" : x)));
-        setError(txError(e));
+        const msg = txError(e);
+        setError(msg);
+        if (!/user rejected|user denied|rejected the request/i.test(msg)) reportError("tx_revert", msg, { step: list[i].label, to: list[i].to });
         setBusy(false);
         qc.invalidateQueries();
         return false;

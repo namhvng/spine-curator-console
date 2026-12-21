@@ -6,6 +6,7 @@ import { useAccount, usePublicClient } from "wagmi";
 import { readVault, type VaultSnapshot } from "./reader";
 import { readBorrowPosition, readMarketDetail, readVaultUser, type MarketDetail } from "./user";
 import { useStore } from "./store";
+import { useApi } from "./api";
 
 const envList = (v?: string) => (v ?? "").split(/[\s,]+/).filter(Boolean);
 /** Vaults listed on the Earn page: NEXT_PUBLIC_VAULTS plus any the user opened. */
@@ -15,9 +16,13 @@ export const CONFIG_MARKETS = envList(process.env.NEXT_PUBLIC_MARKETS).filter((a
 
 const uniq = <T extends string>(xs: T[]) => [...new Map(xs.map((x) => [x.toLowerCase(), x])).values()];
 
+export const isListedVault = (a?: string) => !!a && CONFIG_VAULTS.some((v) => v.toLowerCase() === a.toLowerCase());
+
+/** Listed vaults first, then any the visitor opened, then every Vault V2 the indexer found on RISE. */
 export function useVaultAddresses() {
   const userVaults = useStore((s) => s.userVaults);
-  return uniq([...CONFIG_VAULTS, ...userVaults]);
+  const { data } = useApi<{ vaults: { address: Address }[] }>("/api/vaults", 120_000);
+  return uniq([...CONFIG_VAULTS, ...userVaults, ...(data?.vaults ?? []).slice(0, 30).map((v) => v.address)]);
 }
 
 async function fetchVault(client: PublicClient, a: Address) {
@@ -66,7 +71,8 @@ export function useMarkets() {
   const client = usePublicClient() as PublicClient | undefined;
   const { vaults, loading } = useVaults();
   const userMarkets = useStore((s) => s.userMarkets);
-  const ids = uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS, ...userMarkets]);
+  const { data } = useApi<{ markets: { id: Hex }[] }>("/api/markets", 120_000);
+  const ids = uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS, ...userMarkets, ...(data?.markets ?? []).map((m) => m.id)]);
   const qs = useQueries({
     queries: ids.map((id) => ({
       queryKey: ["user-market", id.toLowerCase()],

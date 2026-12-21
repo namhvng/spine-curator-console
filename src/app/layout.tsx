@@ -3,6 +3,7 @@ import "./spine.css";
 import "./globals.css";
 import { Providers } from "./providers";
 import { Header } from "@/components/spine/Header";
+import { ErrorReporter } from "@/components/spine/ErrorReporter";
 
 export const metadata: Metadata = {
   title: "Spine · Lend and borrow on RISE",
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <Providers>
+          <ErrorReporter />
           <Header />
           <main style={{ paddingBottom: 48 }}>{children}</main>
         </Providers>
