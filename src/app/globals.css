@@ -111,3 +111,7 @@ textarea.input { height: auto; padding: 8px 10px; font-family: ui-monospace, SFM
 .roles { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .table tr.sel td { background: none; }
 .table tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--vio); }
+.cap-edit { display: flex; gap: 16px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+.cap-now { min-width: 170px; }
+.cap-now small { display: block; font-size: 12px; color: var(--mute); }
+.cap-now b { display: block; font-size: 18px; font-weight: 500; margin: 2px 0; }

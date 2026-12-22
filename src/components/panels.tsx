@@ -64,8 +64,6 @@ export function OwnerPanel({ snap }: { snap: VaultSnapshot }) {
 // ===================== CURATOR =====================
 export function CuratorPanel({ snap, goTimelocks }: { snap: VaultSnapshot; goTimelocks?: () => void }) {
   const { queue, flash } = useQueue();
-  const v = snap.vault;
-  const d = snap.asset.decimals;
   const now = BigInt(Math.floor(Date.now() / 1000));
   const blue = snap.adapters.find((a) => a.isBlue)?.address;
 
@@ -80,7 +78,7 @@ export function CuratorPanel({ snap, goTimelocks }: { snap: VaultSnapshot; goTim
   // caps
   const cap = useCapPicker(snap);
   const [abs, setAbs] = useState("");
-  const [rel, setRel] = useState("100");
+  const [rel, setRel] = useState("");
   // fees
   const [perfFee, setPerfFee] = useState("10");
   const [perfRecipient, setPerfRecipient] = useState(isZero(snap.performanceFeeRecipient) ? "" : snap.performanceFeeRecipient);
@@ -99,7 +97,6 @@ export function CuratorPanel({ snap, goTimelocks }: { snap: VaultSnapshot; goTim
   const [aTlDays, setATlDays] = useState("3");
   const [aTlHours, setATlHours] = useState("0");
 
-  const absWei = safeParseUnits(abs, d);
   const curCap = cap.picked ? snap.caps.find((c) => c.idData.toLowerCase() === cap.picked!.idData.toLowerCase()) : undefined;
   const blueTimelocks = snap.adapters.find((a) => a.isBlue)?.timelocks ?? [];
   const aCurTl = blueTimelocks.find((t) => t.selector === aTlFn)?.timelock ?? BigInt(0);
@@ -115,24 +112,34 @@ export function CuratorPanel({ snap, goTimelocks }: { snap: VaultSnapshot; goTim
         <p className="muted small">Accept, decline and change timelocks in the Timelocks tab.</p>
       </Card>
 
-      <Card title="Caps">
+      <Card title="Caps" right={<Flash text={flash} />}>
         <Row>{cap.ui}</Row>
-        {curCap && <p className="muted small">Current: absolute {fmtAmount(curCap.absoluteCap, d)} {snap.asset.symbol}, relative {wadPct(curCap.relativeCap)}, allocated {fmtAmount(curCap.allocation, d)}</p>}
-        <Row>
-          <Field label={`Absolute cap (${snap.asset.symbol})`} grow><Input value={abs} onChange={(e) => setAbs(e.target.value)} placeholder="e.g. 1500000" /></Field>
-        </Row>
-        <TimelockedButtons snap={snap} name="increaseAbsoluteCap" label={`Raise absolute cap ${cap.picked?.label} to ${abs}`} inner={cap.picked && absWei !== undefined ? encVault("increaseAbsoluteCap", [cap.picked.idData, absWei]) : undefined} disabled={curCap && absWei !== undefined && absWei < curCap.absoluteCap} />
-        <Row>
-          <Button kind="danger" disabled={!cap.picked || absWei === undefined} onClick={() => queue(makeAction(`Lower absolute cap ${cap.picked?.label} to ${abs}`, v, encVault("decreaseAbsoluteCap", [cap.picked!.idData, absWei!]), "Curator or Sentinel"))}>Queue lower absolute cap (immediate)</Button>
-        </Row>
-        <Row>
-          <Field label="Relative cap (% of vault)" grow><Input value={rel} onChange={(e) => setRel(e.target.value)} /></Field>
-        </Row>
-        <TimelockedButtons snap={snap} name="increaseRelativeCap" label={`Raise relative cap ${cap.picked?.label} to ${rel}%`} inner={cap.picked ? encVault("increaseRelativeCap", [cap.picked.idData, pctToWad(rel)]) : undefined} />
-        <Row>
-          <Button kind="danger" disabled={!cap.picked} onClick={() => queue(makeAction(`Lower relative cap ${cap.picked?.label} to ${rel}%`, v, encVault("decreaseRelativeCap", [cap.picked!.idData, pctToWad(rel)]), "Curator or Sentinel"))}>Queue lower relative cap (immediate)</Button>
-        </Row>
-        <p className="muted small">Each market has three caps: the adapter, its collateral token, and the market itself. All three must allow an allocation. Relative caps use 100% for &quot;no limit&quot;.</p>
+        {cap.picked && (
+          <>
+            <CapEditor
+              snap={snap}
+              kind="absolute"
+              current={curCap?.absoluteCap}
+              allocated={curCap?.allocation}
+              value={abs}
+              onChange={setAbs}
+              idData={cap.picked.idData}
+              label={cap.picked.label}
+              onQueue={queue}
+            />
+            <CapEditor
+              snap={snap}
+              kind="relative"
+              current={curCap?.relativeCap}
+              value={rel}
+              onChange={setRel}
+              idData={cap.picked.idData}
+              label={cap.picked.label}
+              onQueue={queue}
+            />
+          </>
+        )}
+        <p className="muted small">Raising a cap adds risk, so it goes through the timelock. Lowering one takes effect at once, and a sentinel can do it too. Lowering below what&apos;s already lent stops new lending there but doesn&apos;t pull money out; use Allocator to move it.</p>
       </Card>
 
       <Card title="Allocators">
@@ -319,6 +326,48 @@ export function SentinelPanel({ snap }: { snap: VaultSnapshot }) {
         }}>Queue lockdown</Button>
       </Card>
       {snap.markets.length > 0 && <p className="muted small">Market ids: {snap.markets.map((m) => `${m.collateral.symbol} ${morphoMarketId(m.params).slice(0, 10)}`).join(" · ")}</p>}
+    </div>
+  );
+}
+
+/** One cap (absolute or relative): shows the current value and turns the new value into a raise (timelocked) or a lower (immediate). */
+function CapEditor({ snap, kind, current, allocated, value, onChange, idData, label, onQueue }: {
+  snap: VaultSnapshot; kind: "absolute" | "relative"; current?: bigint; allocated?: bigint; value: string; onChange: (v: string) => void;
+  idData: Hex; label: string; onQueue: (...a: ReturnType<typeof makeAction>[]) => void;
+}) {
+  const d = snap.asset.decimals;
+  const sym = snap.asset.symbol;
+  const abs = kind === "absolute";
+  const cur = current ?? BigInt(0);
+  const next = abs ? safeParseUnits(value, d) : value.trim() === "" || isNaN(Number(value)) ? undefined : pctToWad(value);
+  const show = (x: bigint) => (abs ? `${fmtAmount(x, d)} ${sym}` : wadPct(x));
+  const up = next !== undefined && next > cur;
+  const down = next !== undefined && next < cur;
+  const tooHigh = !abs && next !== undefined && next > BigInt(10) ** BigInt(18);
+  const fn = abs ? "AbsoluteCap" : "RelativeCap";
+  const text = `${abs ? "Cap" : "Relative cap"} ${label}: ${show(cur)} → ${next !== undefined ? show(next) : ""}`;
+  return (
+    <div className="cap-edit">
+      <div className="cap-now">
+        <small>{abs ? "Max amount" : "Max share of the vault"}</small>
+        <b>{show(cur)}</b>
+        {abs && allocated !== undefined && <small>{fmtAmount(allocated, d)} {sym} lent here now</small>}
+        {!abs && <small>{cur >= BigInt(10) ** BigInt(18) ? "100% means no limit" : ""}</small>}
+      </div>
+      <div className="grow">
+        <Field label={abs ? `New max amount (${sym})` : "New max share (%)"} hint={tooHigh ? "Can't be above 100%" : undefined}>
+          <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={abs ? fmtAmount(cur, d).replace(/,/g, "") : String(Number(cur) / 1e16)} invalid={value !== "" && (next === undefined || tooHigh)} />
+        </Field>
+        {up && !tooHigh && <TimelockedButtons snap={snap} name={`increase${fn}` as "increaseAbsoluteCap"} label={text} inner={encVault(`increase${fn}`, [idData, next])} />}
+        {down && (
+          <div className="tl-buttons">
+            <span className="muted small">Lowering applies immediately</span>
+            <Button kind="primary" onClick={() => onQueue(makeAction(text, snap.vault, encVault(`decrease${fn}`, [idData, next]), "Curator or Sentinel"))}>Queue lower to {show(next!)}</Button>
+          </div>
+        )}
+        {down && abs && allocated !== undefined && next! < allocated && <p className="small" style={{ color: "var(--amber)" }}>Below the {fmtAmount(allocated, d)} {sym} already lent here: no new lending until it drops under the cap.</p>}
+        {next !== undefined && next === cur && <p className="muted small">Same as now.</p>}
+      </div>
     </div>
   );
 }

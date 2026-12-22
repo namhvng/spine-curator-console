@@ -1,0 +1,41 @@
+import json
+from playwright.sync_api import sync_playwright
+A = json.load(open("/tmp/user_addrs.json"))
+SHIM = open("test/wallet-shim.js").read() % "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    pg = b.new_page(viewport={"width": 1400, "height": 1000})
+    pg.add_init_script(SHIM)
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto("http://localhost:3000/curator", wait_until="domcontentloaded", timeout=60000)
+    pg.click("text=Connect wallet")
+    pg.wait_for_selector("text=Total assets", timeout=90000)
+    pg.click(".console-tabs >> text=Curator")
+    card = pg.locator(".card:has(h3:text-is('Caps'))")
+    sel = card.locator("select").first
+    opts = sel.evaluate("s => [...s.querySelectorAll('optgroup')].map(g => g.label + ': ' + [...g.querySelectorAll('option')].map(o => o.textContent).join(' / '))")
+    print("options:", opts)
+    adapter = sel.evaluate("s => [...s.options].find(o => o.textContent.includes('All Morpho markets')).value")
+    sel.select_option(adapter)
+    print("help:", card.locator(".field-hint").first.inner_text())
+    inputs = card.locator(".cap-edit input")
+    inputs.nth(0).fill("500000")
+    pg.wait_for_timeout(200)
+    print("lower:", card.locator(".cap-edit").nth(0).inner_text().replace("\n", " | "))
+    card.locator("button:has-text('Queue lower to')").click()
+    inputs.nth(0).fill("20000000")
+    pg.wait_for_timeout(200)
+    print("raise:", card.locator(".cap-edit").nth(0).inner_text().replace("\n", " | "))
+    inputs.nth(1).fill("50")
+    pg.wait_for_timeout(200)
+    print("rel:", card.locator(".cap-edit").nth(1).inner_text().replace("\n", " | "))
+    card.screenshot(path="/home/claude/shots/caps.png")
+    print("queue:", pg.locator(".queue").inner_text().replace("\n", " | ")[:400])
+    # send the lower one through the wallet
+    pg.locator(".queue >> button:has-text('Send')").click()
+    pg.wait_for_function("() => document.querySelector('.queue').innerText.match(/Transaction queue\\s*0|confirmed|✓/)", timeout=60000)
+    pg.wait_for_timeout(3000)
+    print("after send:", pg.locator(".queue").inner_text().replace("\n", " | ")[:300])
+    print("ERRORS:", errors)
+    b.close()
