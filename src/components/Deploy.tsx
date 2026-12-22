@@ -12,7 +12,7 @@ import { morphoAbi } from "@/lib/abis/morphoAbi";
 import { oracleAbi } from "@/lib/abis/erc20Abi";
 import { adapterIdData, collateralIdData, marketIdData, morphoMarketId, type MarketParams } from "@/lib/ids";
 import { readMany, readTokens, type VaultSnapshot } from "@/lib/reader";
-import { asAddress, fmtAmount, pctToWad, safeParseUnits, isZero } from "@/lib/format";
+import { asAddress, fmtAmount, pctToWad, safeParseUnits, isZero, short } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { AddressInput, Addr, Badge, Button, Card, Field, Flash, Input, KV, Note, Row, Select, useQueue } from "./ui";
 
@@ -106,7 +106,39 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         </Row>
       </Card>
 
-      <Card title="2. Dead deposit">
+      <Card title="2. Roles">
+        {!snap ? <p className="muted">Open a vault first.</p> : (() => {
+          const meL = me?.toLowerCase();
+          const isOwner = !!meL && snap.owner?.toLowerCase() === meL;
+          const isCurator = !!meL && snap.curator?.toLowerCase() === meL;
+          const isAlloc = !!meL && snap.allocators.some((a) => a.toLowerCase() === meL);
+          const allocTl = snap.timelocks.find((t) => t.name === "setIsAllocator")?.timelock ?? BigInt(0);
+          return (
+            <>
+              <p className="muted small">A new vault has an owner but no curator or allocator, so curator steps (adapters, caps, fees) fail as Unauthorized until these are set. During setup the deployer wallet can hold both; hand them to DACM&apos;s wallets or Safes later (Owner tab).</p>
+              <KV k="Owner" v={<Addr a={snap.owner} />} />
+              <KV k="Curator" v={isZero(snap.curator) ? <Badge tone="warn">not set</Badge> : <Addr a={snap.curator} />} />
+              <KV k="Allocators" v={snap.allocators.length ? snap.allocators.map((a) => <Addr key={a} a={a} />) : <Badge tone="warn">none</Badge>} />
+              {me && isOwner && (!isCurator || !isAlloc) && (
+                <Button kind="primary" disabled={!isCurator && !isOwner} onClick={() => {
+                  const inner = encVault("setIsAllocator", [me, true]);
+                  queue(
+                    ...(isCurator ? [] : [makeAction(`Set curator ${short(me)}`, snap.vault, encVault("setCurator", [me]), "Owner")]),
+                    ...(isAlloc ? [] : [
+                      makeAction(`Submit: allocator ${short(me)}`, snap.vault, encVault("submit", [inner]), "Curator"),
+                      ...(allocTl === BigInt(0) ? [makeAction(`Execute: allocator ${short(me)}`, snap.vault, inner, "Anyone")] : []),
+                    ]),
+                  );
+                }}>Queue: make {short(me)} {!isCurator && !isAlloc ? "curator and allocator" : !isCurator ? "curator" : "allocator"}</Button>
+              )}
+              {me && !isOwner && (!isCurator || !isAlloc) && <Note>Only the owner ({short(snap.owner)}) can set the curator.</Note>}
+              {isCurator && isAlloc && <Badge tone="ok">Your wallet is curator and allocator</Badge>}
+            </>
+          );
+        })()}
+      </Card>
+
+      <Card title="3. Dead deposit">
         {!snap ? <p className="muted">Open a vault first.</p> : (
           <>
             <p className="muted small">The vault&apos;s first transaction: mint shares to 0x…dEaD so the share price can&apos;t be manipulated. Use the share amount from Morpho&apos;s Vault V2 dead-deposit guide for a {snap.asset.decimals}-decimal asset.</p>
@@ -120,7 +152,7 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         )}
       </Card>
 
-      <Card title="3. Morpho market adapter">
+      <Card title="4. Morpho market adapter">
         {!snap ? <p className="muted">Open a vault first.</p> : (
           <>
             <p className="muted small">One adapter per vault connects it to Morpho Blue markets. Factory <Addr a={ADDR.marketAdapterFactory} />.</p>
@@ -134,7 +166,7 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         )}
       </Card>
 
-      <Card title="4. Create a market">
+      <Card title="5. Create a market">
         <p className="muted small">Morpho <Addr a={ADDR.morpho} />. Market parameters are permanent.</p>
         <Row><Field label="Loan token" grow hint={snap ? `Defaults to the vault asset (${snap.asset.symbol})` : undefined}><AddressInput value={loan} onChange={setLoan} placeholder={snap?.asset.address ?? "0x…"} /></Field></Row>
         <Row><Field label="Collateral token" grow><AddressInput value={coll} onChange={setColl} /></Field></Row>
@@ -166,7 +198,7 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         </Row>
       </Card>
 
-      <Card title="5. Connect the market to the vault">
+      <Card title="6. Connect the market to the vault">
         {!snap || !blue || isZero(blue) ? <p className="muted">Open a vault with its Morpho market adapter first.</p> : !mp ? <p className="muted">Fill in the market above.</p> : (
           <>
             <p className="muted small">Raises the three caps for this market: adapter, collateral and market. Relative caps go to 100%.</p>

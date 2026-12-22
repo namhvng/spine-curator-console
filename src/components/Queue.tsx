@@ -128,7 +128,12 @@ function WalletExec({ actions, vault }: { actions: Action[]; vault?: Address }) 
         set({ state: "done", hash });
         step.ids.forEach((id) => remove(id));
       } catch (e) {
-        set({ state: "failed", info: errorText(e) });
+        let info = errorText(e);
+        if (/Unauthorized/.test(info)) {
+          const roles = [...new Set(actions.filter((a) => step.ids.includes(a.id)).map((a) => a.role).filter((r) => r && r !== "Anyone"))];
+          info += `: the sending wallet doesn't have the role this needs${roles.length ? ` (${roles.join(", ")})` : ""}. Send it from the wallet or Safe that holds the role, or grant the role first.`;
+        }
+        set({ state: "failed", info });
         break;
       }
     }

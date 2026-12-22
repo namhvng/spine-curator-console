@@ -1,7 +1,6 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { zeroAddress, type Hex } from "viem";
-import { useAccount } from "wagmi";
 import type { MarketRow, VaultSnapshot } from "@/lib/reader";
 import { encPA, encVault, makeAction, type Action } from "@/lib/actions";
 import { ADDR } from "@/lib/config";
@@ -48,7 +47,6 @@ export const withdrawable = (m: MarketRow) => {
 };
 
 export function AllocatorPanel({ snap }: { snap: VaultSnapshot }) {
-  const { address } = useAccount();
   const { queue, flash } = useQueue();
   const d = snap.asset.decimals;
   const sym = snap.asset.symbol;
@@ -63,7 +61,6 @@ export function AllocatorPanel({ snap }: { snap: VaultSnapshot }) {
   const total = snap.idle + lent;
   const share = (x: bigint) => (total > ZERO ? Number(x) / Number(total) : 0);
   const grossApy = total > ZERO ? markets.reduce((s, m) => s + Number(m.vaultSupply) * m.supplyApy, 0) / Number(total) : 0;
-  const isAllocator = !!address && snap.allocators.some((a) => a.toLowerCase() === address.toLowerCase());
   const color = (i: number) => COLORS[i % COLORS.length];
 
   // ---- move form ----
@@ -121,7 +118,6 @@ export function AllocatorPanel({ snap }: { snap: VaultSnapshot }) {
 
   return (
     <div className="vstack">
-      {!isAllocator && address && <Note tone="warn">Your wallet isn&apos;t an allocator of this vault. You can still prepare actions here and send them from an allocator wallet or Safe.</Note>}
 
       <Card title="Where the money is" right={<Flash text={flash} />}>
         <div className="stats">

@@ -108,6 +108,7 @@ export default function CuratorPage() {
           {needsVault && error && <Note tone="danger">{(error as Error).message}</Note>}
           {snap && snap.vault.toLowerCase() !== vault?.toLowerCase() && null}
           {tab === "Dashboard" && snap && <Dashboard snap={snap} />}
+          {snap && isConnected && <RoleNote tab={tab} roles={roles} snap={snap} />}
           {tab === "Timelocks" && snap && <TimelocksPanel snap={snap} />}
           {tab === "Curator" && snap && <CuratorPanel snap={snap} goTimelocks={() => setTab("Timelocks")} />}
           {tab === "Allocator" && snap && <AllocatorPanel snap={snap} />}
@@ -119,4 +120,16 @@ export default function CuratorPage() {
       </div>
     </div>
   );
+}
+
+/** Tells the user up front when the connected wallet can't send this tab's actions. */
+function RoleNote({ tab, roles, snap }: { tab: Tab; roles: string[]; snap: VaultSnapshot }) {
+  const noCurator = !snap.curator || /^0x0+$/i.test(snap.curator);
+  if (noCurator && (tab === "Curator" || tab === "Allocator" || tab === "Timelocks")) {
+    return <Note tone="warn">This vault has no curator yet, so curator actions will fail. Set one in Deploy &amp; markets (step 2) or the Owner tab.</Note>;
+  }
+  const need: Partial<Record<Tab, string[]>> = { Curator: ["Curator"], Allocator: ["Allocator"], Owner: ["Owner"], Sentinel: ["Sentinel", "Curator"] };
+  const req = need[tab];
+  if (!req || req.some((r) => roles.includes(r))) return null;
+  return <Note tone="warn">Your wallet isn&apos;t {req.length > 1 ? `a ${req.join(" or ")}` : `the ${req[0].toLowerCase()}`} of this vault. You can still prepare actions here and send them from the wallet or Safe that is.</Note>;
 }
