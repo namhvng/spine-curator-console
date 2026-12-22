@@ -219,6 +219,23 @@ export const AAVE = {
 };
 export const isAave = (a: string) => AAVE.markets.some((m) => m.address.toLowerCase() === a.toLowerCase());
 export const aavePoolAbi = parseAbi(["function getReserveData(address asset) view returns ((uint256 configuration, uint128 liquidityIndex, uint128 currentLiquidityRate, uint128 variableBorrowIndex, uint128 currentVariableBorrowRate, uint128 currentStableBorrowRate, uint40 lastUpdateTimestamp, uint16 id, address aTokenAddress, address stableDebtTokenAddress, address variableDebtTokenAddress, address interestRateStrategyAddress, uint128 accruedToTreasury, uint128 unbacked, uint128 isolationModeTotalDebt))"]);
+/**
+ * Suggested collateral, set up like its Morpho market on Monad: same liquidation LTV, and the penalty Morpho's formula gives for it.
+ * Morpho has no max or soft LTV, so those two are ours: 5.5 and 2.5 points under for the 91.5% markets, 6 and 3 for the 86% ones.
+ * `feed` must return the token's price in USD through latestRoundData. Spine's contract does not check that, so a token without one is listed but not offered.
+ */
+export type Preset = { address: Address; symbol: string; displayName: string; decimals: number; iconUrl: string; lltv: number; ltv: number; soft: number; pen: number; market?: string; feed?: { address: Address; heartBeat: number }; note?: string };
+const LOGO = "https://cdn.morpho.org/assets/logos/";
+const [HIGH, LOW] = [{ lltv: 91.5, ltv: 86, soft: 89, pen: 2.62 }, { lltv: 86, ltv: 80, soft: 83, pen: 4.38 }];
+export const PRESETS: Preset[] = [
+  { address: "0x683fb58ee77172626D5B49087DdAc71eF7825d20", symbol: "strUSD", displayName: "Staked trUSD", decimals: 18, iconUrl: `${LOGO}strusd.svg`, ...LOW, market: "0x58532a6ef16789d5e93f6728e1f53db9ee9a1e4163059c9515684d10b49af464", feed: { address: "0xb81131B6368b3F0a83af09dB4E39Ac23DA96C2Db", heartBeat: 23760 } },
+  { address: "0x5855e6B9b3cD6960FA3E751A87353c3e40401b9B", symbol: "siUSD", displayName: "InfiniFi Staked USD", decimals: 18, iconUrl: `${LOGO}siusd.svg`, ...HIGH, market: "0x8fa5d51aeab15e8ae42544e52d6dc0a2b0a23d1f360cb243fdc054a82cfd31d3", feed: { address: "0x8b1920ceBdd39ADd3C351B02543527147cCFBb92", heartBeat: 3600 } },
+  { address: "0xdbC05Cfa3c359654704c81c3498874E2df8a7AF4", symbol: "PT-siUSD-7JAN2027", displayName: "PT Staked infiniFi USD", decimals: 18, iconUrl: `${LOGO}pt-siusd.svg`, ...HIGH, market: "0xe9eeaf0885c769d73ae68e3c3fe2c214b7d210ec0ac318ede65d0d174044e9d7", feed: { address: "0xc37F749Cace3d41Ead5a1B72474e477Fa8687dFa", heartBeat: 31680 }, note: "Matures Jan 7, 2027. The feed counts iUSD as $1, so it would miss iUSD losing its peg." },
+  { address: "0x103222f020e98Bba0AD9809A011FDF8e6F067496", symbol: "earnAUSD", displayName: "earnAUSD", decimals: 6, iconUrl: `${LOGO}earnausd.svg`, ...HIGH, market: "0xc4504d2bf84ff1f6ff015afe00086226425dd5a626e096283504154a71821ec1", feed: { address: "0xf43D69D8e46B8fD2EB8940283657750BB3d88Cb0", heartBeat: 90000 }, note: "The feed is the vault's own share price and always looks fresh, so a stale price would not be caught." },
+  { address: "0x49a27506a607658956aFb03eCbBf803A7075eA83", symbol: "PT-strUSD-4FEB2027", displayName: "PT Staked trUSD", decimals: 18, iconUrl: `${LOGO}pt-strusd.svg`, ...HIGH, market: "0x02f034dab8d4de644eb4b38407b61b519266b6442cc63f13e6b8352c30d5a71d", note: "Matures Feb 4, 2027." },
+  { address: "0xaD663aC84052b52BE4ed1b27BA416505e84a00Bf", symbol: "hyAUSD", displayName: "Curvance High Yield AUSD", decimals: 6, iconUrl: "", ...LOW, note: "No Morpho market to copy." },
+  { address: "0x9d753059f0aBDD90B197F3BE9d3cbC49bC01d31a", symbol: "eTPLUS", displayName: "Ember Zodiac Treasury Plus", decimals: 6, iconUrl: `${LOGO}etplus.svg`, ...LOW, market: "0x1190de6b5fa213709dbc9df3698e67f6e0b8fd563146b2b2368635771aaa6ac9" },
+];
 /** Merkl's distributor on Monad. Only the earner, or an operator it approved, can claim. address(0) as operator means anyone. */
 export const MERKL = "0x3Ef3D8bA38EBe18DB133cEc108f4D14CE00Dd9Ae" as Address;
 export const merklAbi = parseAbi([

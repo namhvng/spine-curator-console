@@ -14,7 +14,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useWalletActions, WalletActionsContext } from "@/lib/wallet";
 import { SpineMark } from "@/components/spine/Header";
-import { isHidden, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
+import { isHidden, PRESETS, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
 
 // ---- wallet connection: Privy on Monad, separate from the RISE site's setup. Without a Privy app id it uses the browser wallet. ----
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
@@ -199,7 +199,7 @@ export const useClient = () => usePublicClient({ chainId: chain.id }) as PublicC
 const EMPTY: Backend = { vaults: [], subVaults: [], tokens: [] };
 export const useBackend = () => useQuery({ queryKey: ["backend"], queryFn: async () => {
       const b = await fetchJson<Backend>("/monad/api/spine?kind=lists").catch(() => EMPTY);
-      return { ...b, tokens: [...b.tokens, ...ASSETS.filter((a) => !b.tokens.some((t) => t.address.toLowerCase() === a.address.toLowerCase()))] };
+      return { ...b, tokens: [...b.tokens, ...[...ASSETS, ...PRESETS, { address: "0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A" as Address, symbol: "WMON", displayName: "Wrapped MON", decimals: 18, iconUrl: "/logos/monad.svg" }].filter((a) => !b.tokens.some((t) => t.address.toLowerCase() === a.address.toLowerCase()))] };
     }, staleTime: 60_000 });
 
 async function load(client: PublicClient, a: Address, backend: Backend, tokens: Address[]) {

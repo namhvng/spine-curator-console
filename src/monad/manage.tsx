@@ -6,7 +6,7 @@ import { useAccount } from "wagmi";
 import { SearchBox } from "@/components/spine/bits";
 import { Empty, fa, Kv, Meter, nf, pct } from "@/components/spine/kit";
 import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
-import { AAVE, aavePoolAbi, abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Vault, type Which } from "./core";
+import { AAVE, aavePoolAbi, abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, PRESETS, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Preset, type Vault, type Which } from "./core";
 import { Borrowers, FeedCard, History, RewardTokens, Roles, Suppliers } from "./extra";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
@@ -80,7 +80,8 @@ function CollateralForm({ v, c, done }: { v: Vault; c?: Collateral; done: () => 
   const set = (k: keyof typeof f) => (x: string) => setF((y) => ({ ...y, [k]: x }));
   const feed = useQuery({ queryKey: ["oracle", f.token], enabled: isAddress(f.token), queryFn: () => fetchJson<{ oracles: { address: string; heartBeat: number }[] }>(`/monad/api/spine?kind=oracle&address=${f.token}`) });
   const std = ASSETS.find((a) => a.address.toLowerCase() === f.token.toLowerCase());
-  const known = feed.data?.oracles[0] ?? (std && !feed.isLoading ? { address: std.feed, heartBeat: DEBT_FEED_HEARTBEAT } : undefined);
+  const preset = PRESETS.find((a) => a.address.toLowerCase() === f.token.toLowerCase());
+  const known = feed.data?.oracles[0] ?? preset?.feed ?? (std && !feed.isLoading ? { address: std.feed, heartBeat: DEBT_FEED_HEARTBEAT } : undefined);
   const t = useQuery({ queryKey: ["tok", f.token], enabled: isAddress(f.token), queryFn: async () => (await readTokens(client, [f.token as Address], b))[f.token.toLowerCase()] });
   const [ltv, soft, lltv, pen] = [bps(f.ltv), bps(f.soft), bps(f.lltv), bps(f.pen)];
   const limit = f.limit.trim() ? amount(f.limit, v.asset.decimals) : c && c.borrowLimit >= maxUint256 / BigInt(2) ? maxUint256 : undefined, hb = num(f.hb);
@@ -88,10 +89,19 @@ function CollateralForm({ v, c, done }: { v: Vault; c?: Collateral; done: () => 
   const penBad = pen === 0 ? "Must be above 0" : pen !== undefined && lltv !== undefined && lltv * (10000 + pen) >= 100_000_000 && "Too high for this liquidation LTV: together they must stay under 100%";
   const hbBad = f.hb && !(Number.isInteger(hb) && hb > 0) ? "Whole seconds" : known && hb < known.heartBeat ? `Shorter than the feed's own ${known.heartBeat}` : false;
   const ok = isAddress(f.token) && isAddress(f.feed) && ltv && soft && lltv && pen && !penBad && !order && limit && limit > Z && hb > 0 && !(f.hb && !(Number.isInteger(hb) && hb > 0));
+  const morpho = useQuery({ queryKey: ["morpho-markets"], enabled: !c, staleTime: 300_000, queryFn: async () => (await fetchJson<{ markets: Record<string, { loan: string; collateral: number | null; available: number | null; used: number; rate: number }> }>("/monad/api/markets")).markets });
+  const pick = (p: Preset) => setF({ token: p.address, feed: p.feed!.address, hb: String(p.feed!.heartBeat), ltv: String(p.ltv), soft: String(p.soft), lltv: String(p.lltv), pen: String(p.pen), limit: "" });
+  const offer = PRESETS.filter((p) => ![v.asset.address, ...v.collaterals.map((x) => x.token.address)].some((x) => isAddressEqual(x, p.address)));
   return (
     <>
+      {!c && offer.length > 0 && <>
+        <div className="fit"><table className="tb stack la"><thead><tr><th>Token</th><th>Collateral on Morpho</th><th>Available there</th><th>Rate there</th><th>Max / soft / liquidation LTV</th><th></th></tr></thead><tbody>
+          {offer.map((p) => { const m = morpho.data?.[p.market?.toLowerCase() ?? ""], usd = (x?: number | null) => (x === undefined || x === null ? "—" : `$${nf(x, 0)}`); return <tr key={p.address}><td><span className="asset"><TokenIcon t={{ symbol: p.symbol, icon: p.iconUrl || undefined }} z={24} /><span>{p.symbol}<br /><Addr a={p.address} /></span></span></td><td data-l="Collateral">{usd(m?.collateral)}</td><td data-l="Available">{usd(m?.available)}{m && <><br /><small className="mute">{m.loan}</small></>}</td><td data-l="Rate">{m ? `${nf(m.rate * 100)}%` : "—"}{m && <><br /><small className="mute">{pct(m.used, 0)} used</small></>}</td><td data-l="LTVs">{p.ltv}% / {p.soft}% / {p.lltv}%{p.note && <><br /><small className="mute">{p.note}</small></>}</td><td>{p.feed ? <button className="sbtn p" onClick={() => pick(p)}>Use</button> : <span className="tag a">Needs a price feed</span>}</td></tr>; })}
+        </tbody></table></div>
+        <p className="note" style={{ margin: "12px 16px 0" }}>Use fills in everything except the borrow limit. Liquidation LTV and penalty match the Morpho market. Morpho has no max or soft LTV, so those are suggestions to review.</p>
+      </>}
       <div className="mform">
-        {!c && <div className="wide"><span>Token</span><div className="tl-buttons" style={{ margin: 0 }}>{(b?.tokens ?? []).filter((x) => x.address.toLowerCase() !== v.asset.address.toLowerCase()).map((x) => <button key={x.address} className={`btn ${x.address.toLowerCase() === f.token.toLowerCase() ? "btn-primary" : ""}`} onClick={() => set("token")(x.address)}>{x.symbol}</button>)}</div></div>}
+        {!c && <div className="wide"><span>Other token</span><div className="tl-buttons" style={{ margin: 0 }}>{(b?.tokens ?? []).filter((x) => x.address.toLowerCase() !== v.asset.address.toLowerCase() && !PRESETS.some((p) => p.address.toLowerCase() === x.address.toLowerCase())).map((x) => <button key={x.address} className={`btn ${x.address.toLowerCase() === f.token.toLowerCase() ? "btn-primary" : ""}`} onClick={() => set("token")(x.address)}>{x.symbol}</button>)}</div></div>}
         {!c && <F wide label="Token address" value={f.token} onChange={set("token")} bad={addrBad(f.token)} hint={t.data ? `${t.data.symbol}, ${t.data.decimals} decimals` : undefined} />}
         <F wide label="Price feed" value={f.feed} onChange={set("feed")} bad={addrBad(f.feed)} hint={known && known.address.toLowerCase() !== f.feed.toLowerCase() ? <button className="link" onClick={() => setF((y) => ({ ...y, feed: known.address, hb: String(known.heartBeat) }))}>Use the known feed for this token</button> : undefined} />
         <F label="Heartbeat" unit="seconds" value={f.hb} onChange={set("hb")} bad={hbBad} /><F label="Max LTV" unit="%" value={f.ltv} onChange={set("ltv")} /><F label="Soft liquidation LTV" unit="%" value={f.soft} onChange={set("soft")} bad={order} /><F label="Liquidation LTV" unit="%" value={f.lltv} onChange={set("lltv")} />
