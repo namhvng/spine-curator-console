@@ -206,6 +206,16 @@ export const feedAbi = parseAbi([
 ]);
 export const managerAbi = parseAbi(["function isManager(address account) view returns (bool)", "function owner() view returns (address)"]);
 export const gateAbi = parseAbi(["function canReceiveShares(address) view returns (bool)", "function canSendAssets(address) view returns (bool)", "function canSendShares(address) view returns (bool)", "function canReceiveAssets(address) view returns (bool)"]);
+/**
+ * Aave's lending pool on Monad, reached through Aave's own ERC-4626 wrapper (from the Aave address book).
+ * Spine needs the wrapper: the plain aToken is not an ERC-4626 vault.
+ */
+export const AAVE = {
+  logo: "/logos/aave.svg", pool: "0x69a5F9AD4f96ebf0a0C792dD42a01cC5C0102fef" as Address,
+  markets: [{ address: "0x9e1AcC5BFbf34e2E579763cE14042d957719fE76" as Address, name: "Wrapped Aave Monad AUSD", asset: A.ausd as Address, aToken: "0xdeBFeDF35faEd5d1664E553545e144C02227A2Ec" as Address }],
+};
+export const isAave = (a: string) => AAVE.markets.some((m) => m.address.toLowerCase() === a.toLowerCase());
+export const aavePoolAbi = parseAbi(["function getReserveData(address asset) view returns ((uint256 configuration, uint128 liquidityIndex, uint128 currentLiquidityRate, uint128 variableBorrowIndex, uint128 currentVariableBorrowRate, uint128 currentStableBorrowRate, uint40 lastUpdateTimestamp, uint16 id, address aTokenAddress, address stableDebtTokenAddress, address variableDebtTokenAddress, address interestRateStrategyAddress, uint128 accruedToTreasury, uint128 unbacked, uint128 isolationModeTotalDebt))"]);
 export type MorphoVault = { address: Address; name: string; symbol: string; total: string; withdrawable: string; apy: number | null };
 const safeAbi = parseAbi(["function getThreshold() view returns (uint256)", "function getOwners() view returns (address[])"]);
 /** "3 of 5" when the address is a Safe. */
@@ -497,7 +507,7 @@ export async function readVault(client: PublicClient, address: Address, backend:
     badDebt: badDebt ? (badDebt[0] as bigint) - (badDebt[1] as bigint) : Z, debtFeed: feeds[0],
     subVaults: subs.map(([s, weight, active], i) => {
       const m = backend.subVaults.find((x) => x.address.toLowerCase() === s.toLowerCase());
-      return { address: s, weight: Number(weight), active, name: m?.name ?? subInfo[i * 4] ?? short(s), symbol: subInfo[i * 4 + 1] ?? "", assets: (held[i] ?? Z) as bigint, liquidity: subInfo[i * 4 + 3], apy: m?.apy, provider: m?.provider?.name, logo: m?.provider?.key === "euler" ? "/logos/euler.svg" : m?.url?.includes("app.morpho.org") ? "/logos/morpho.png" : m?.provider?.logoUrl, url: m?.url };
+      return { address: s, weight: Number(weight), active, name: m?.name ?? subInfo[i * 4] ?? short(s), symbol: subInfo[i * 4 + 1] ?? "", assets: (held[i] ?? Z) as bigint, liquidity: subInfo[i * 4 + 3], apy: m?.apy, provider: m?.provider?.name, logo: isAave(s) ? AAVE.logo : m?.provider?.key === "euler" ? "/logos/euler.svg" : m?.url?.includes("app.morpho.org") ? "/logos/morpho.png" : m?.provider?.logoUrl, url: m?.url };
     }),
     collaterals,
     markets: [...markets.values()].map((m) => ({ ...m, offers: m.offers.sort((x, y) => x.rate - y.rate) })).sort((x, y) => x.maturity - y.maturity),

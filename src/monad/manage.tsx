@@ -1,12 +1,12 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { encodeFunctionData, formatUnits, isAddress, isAddressEqual, maxUint256, zeroAddress, type Address, type Hex } from "viem";
+import { encodeFunctionData, erc20Abi, erc4626Abi, formatUnits, isAddress, isAddressEqual, maxUint256, zeroAddress, type Address, type Hex } from "viem";
 import { useAccount } from "wagmi";
 import { SearchBox } from "@/components/spine/bits";
 import { Empty, fa, Kv, Meter, nf, pct } from "@/components/spine/kit";
 import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
-import { abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Vault, type Which } from "./core";
+import { AAVE, aavePoolAbi, abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Vault, type Which } from "./core";
 import { Borrowers, FeedCard, History, RewardTokens, Roles, Suppliers } from "./extra";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
@@ -180,7 +180,8 @@ function LoanCheck({ v }: { v: Vault }) {
 }
 
 // ---- routing ----
-const MORPHO = { symbol: "Morpho", icon: "/logos/morpho.png" };
+const MORPHO = { symbol: "Morpho", icon: "/logos/morpho.png" }, AAVE_IC = { symbol: "Aave", icon: AAVE.logo };
+type Dest = MorphoVault & { closed?: string; from: typeof MORPHO; live?: boolean };
 export function Routing({ v }: { v: Vault }) {
   const client = useClient();
   const add = useAdd();
@@ -195,24 +196,40 @@ export function Routing({ v }: { v: Vault }) {
       const { vaults } = await fetchJson<{ vaults: MorphoVault[] }>(`/monad/api/morpho?asset=${v.asset.address}`);
       // Some Morpho vaults only accept approved wallets. Ask each one whether it takes this vault.
       const gates = await many(client, vaults.flatMap((m) => ["canReceiveShares", "canSendAssets", "canSendShares", "canReceiveAssets"].map((functionName) => ({ address: m.address, abi: gateAbi, functionName, args: [v.address] }))));
-      return vaults.map((m, i) => ({ ...m, closed: gates.slice(i * 4, i * 4 + 4).includes(false) }));
+      return vaults.map((m, i): Dest => ({ ...m, from: MORPHO, closed: gates.slice(i * 4, i * 4 + 4).includes(false) ? "Approval needed" : undefined }));
     },
   });
+  const aave = useQuery({
+    queryKey: ["aave", v.address, v.asset.address], staleTime: 60_000,
+    queryFn: () => Promise.all(AAVE.markets.filter((m) => isAddressEqual(m.asset, v.asset.address)).map(async (m): Promise<Dest> => {
+      const [asset, supplied, cash, room, reserve] = await many(client, [
+        { address: m.address, abi: vaultAbi, functionName: "asset" }, { address: m.aToken, abi: erc20Abi, functionName: "totalSupply" },
+        { address: m.asset, abi: erc20Abi, functionName: "balanceOf", args: [m.aToken] }, { address: m.address, abi: erc4626Abi, functionName: "maxDeposit", args: [v.address] },
+        { address: AAVE.pool, abi: aavePoolAbi, functionName: "getReserveData", args: [m.asset] },
+      ]);
+      if (!asset || !isAddressEqual(asset, m.asset) || supplied === undefined || cash === undefined) throw new Error("Could not read Aave");
+      const rate = reserve ? Number(reserve.currentLiquidityRate) / 1e27 : undefined;
+      return { address: m.address, name: m.name, symbol: "Aave", total: String(supplied), withdrawable: String(minOf(cash, supplied)), apy: rate === undefined ? null : Math.expm1(rate), from: AAVE_IC, live: true, closed: room === Z ? "Full or paused" : undefined };
+    })),
+  });
+  const dests = [...(aave.data ?? []), ...(morpho.data ?? [])];
+  const waiting = morpho.isPending || aave.isPending, failed = [morpho.error && "Morpho", aave.error && "Aave"].filter(Boolean).join(" and ");
   const [find, setFind] = useState("");
   const isIn = (a: string) => rows.some((r) => r.address.toLowerCase() === a.toLowerCase());
   const onMorpho = (a: string) => morpho.data?.find((m) => m.address.toLowerCase() === a.toLowerCase());
-  const offered = (morpho.data ?? []).filter((m) => !isIn(m.address) && `${m.name} ${m.symbol} ${m.address}`.toLowerCase().includes(find.trim().toLowerCase()));
-  // A setup link can stage destinations: ?route=address:weight,… Only vaults Morpho lists for this asset are taken.
+  const offered = dests.filter((m) => !isIn(m.address) && `${m.name} ${m.symbol} ${m.address}`.toLowerCase().includes(find.trim().toLowerCase()));
+  // A setup link can stage destinations: ?route=address:weight,… Only destinations offered below are taken.
   const staged = useRef(false);
   useEffect(() => {
-    if (staged.current || !morpho.data) return;
+    if (staged.current || waiting) return;
     staged.current = true;
     const want = (new URLSearchParams(location.search).get("route") ?? "").split(",").map((x) => x.split(":"));
-    const ok = want.flatMap(([a, n]) => { const m = morpho.data.find((x) => !x.closed && x.address.toLowerCase() === a.toLowerCase() && !v.subVaults.some((s) => isAddressEqual(s.address, x.address))); return m && /^\d{1,3}$/.test(n ?? "") ? [{ m, n }] : []; });
+    const ok = want.flatMap(([a, n]) => { const m = dests.find((x) => !x.closed && x.address.toLowerCase() === a.toLowerCase() && !v.subVaults.some((s) => isAddressEqual(s.address, x.address))); return m && /^\d{1,3}$/.test(n ?? "") ? [{ m, n }] : []; });
     if (!ok.length) return;
     setExtra(ok.map(({ m }) => ({ address: m.address, name: m.name })));
     setW(Object.fromEntries(ok.map(({ m, n }) => [m.address, n])));
-  }, [morpho.data, v.subVaults]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, v.subVaults]);
   // Morpho V2 vaults always report 0 for maxWithdraw, so use Morpho's own figure for them.
   const canPay = (r: (typeof rows)[number]) => { const m = onMorpho(r.address); return !r.now ? undefined : m ? minOf(r.now.assets, BigInt(m.withdrawable)) : r.now.liquidity === Z && r.now.assets > Z ? undefined : r.now.liquidity; };
   const changed = rows.filter((r) => num(val(r)) !== (r.now?.weight ?? NaN));
@@ -226,16 +243,17 @@ export function Routing({ v }: { v: Vault }) {
     <div className="mgap"><div className="card">
       <div className="mhead"><div><h2>Where idle {v.asset.symbol} earns</h2><p>Weights are whole numbers that add up to 100.</p></div><span className={`tag ${total === 100 ? "g" : "a"}`}>Total {total}</span></div>
       {rows.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Destination</th><th>Holds</th><th>Can pay out now</th><th>Weight</th><th></th></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.address}><td><span className="asset">{onMorpho(r.address) && <TokenIcon t={MORPHO} z={24} />}<span>{r.name} <Addr a={r.address} /></span></span>{!r.now && <span className="tag v">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{canPay(r) !== undefined ? fa(canPay(r)!, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <><button className="sbtn" onClick={() => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`))}>Turn {r.now.active ? "off" : "on"}</button> <button className="sbtn r" onClick={() => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`))}>Remove</button></> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
+        {rows.map((r) => <tr key={r.address}><td><span className="asset">{dests.filter((m) => m.address.toLowerCase() === r.address.toLowerCase()).map((m) => <TokenIcon key={m.address} t={m.from} z={24} />)}<span>{r.name} <Addr a={r.address} /></span></span>{!r.now && <span className="tag v">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{canPay(r) !== undefined ? fa(canPay(r)!, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <><button className="sbtn" onClick={() => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`))}>Turn {r.now.active ? "off" : "on"}</button> <button className="sbtn r" onClick={() => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`))}>Remove</button></> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
       </tbody></table></div> : <Empty><b>No destinations yet.</b>Idle {v.asset.symbol} stays in the vault and earns nothing.</Empty>}
       <div className="mact" style={{ paddingTop: 14 }}><button className="btn btn-primary" disabled={!changed.length || !valid} onClick={save}>Add to changes</button>{changed.length > 0 && !valid && <span className="err">{total !== 100 ? `Weights add up to ${total}, not 100` : "Every weight must be a whole number above 0"}</span>}</div>
     </div>
       <div className="card">
-        <div className="mhead"><div><h2>Add a destination</h2><p>{v.asset.symbol} vaults listed by Morpho on Monad.</p></div><TokenIcon t={MORPHO} z={32} /></div>
-        <div className="tbar"><SearchBox value={find} onChange={setFind} placeholder="Search name or address" label="Search Morpho vaults" /></div>
-        {offered.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Vault</th><th>APY, last 7 days</th><th>Deposits</th><th>Can be withdrawn now</th><th></th></tr></thead><tbody>
-          {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={MORPHO} z={24} /><span>{m.name} <Addr a={m.address} /></span></span></td><td data-l="APY, last 7 days">{m.apy === null ? "—" : <span className="green">{nf(m.apy * 100)}%</span>}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a" title="This vault only accepts approved wallets">Approval needed</span> : <button className="sbtn p" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
-        </tbody></table></div> : <Empty><b>{morpho.isPending ? "Loading Morpho vaults…" : morpho.error ? "Morpho did not answer. Reload to try again." : find ? "No match." : `No more ${v.asset.symbol} vaults listed by Morpho on Monad.`}</b></Empty>}
+        <div className="mhead"><div><h2>Add a destination</h2><p>{v.asset.symbol} vaults listed by Morpho on Monad{aave.data?.length ? ", and Aave's lending pool" : ""}.</p></div></div>
+        <div className="tbar"><SearchBox value={find} onChange={setFind} placeholder="Search name or address" label="Search destinations" /></div>
+        {offered.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Vault</th><th>APY</th><th>Deposits</th><th>Can be withdrawn now</th><th></th></tr></thead><tbody>
+          {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={m.from} z={24} /><span>{m.name} <Addr a={m.address} /></span></span></td><td data-l="APY">{m.apy === null ? "—" : <><span className="green">{nf(m.apy * 100)}%</span><br /><small className="mute">{m.live ? "Now" : "Last 7 days"}</small></>}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a">{m.closed}</span> : <button className="sbtn p" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
+        </tbody></table></div> : <Empty><b>{waiting ? "Loading destinations…" : failed ? `${failed} did not answer. Reload to try again.` : find ? "No match." : `No more ${v.asset.symbol} destinations on Monad.`}</b></Empty>}
+        {failed && offered.length > 0 && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>{failed} did not answer, so its destinations are missing. Reload to try again.</p>}
         <p className="note" style={{ margin: "12px 16px 14px" }}>Adding a destination takes all routed {v.asset.symbol} out and puts it back in, so it fails if a current destination cannot pay out in full.</p>
       </div></div>
   );
