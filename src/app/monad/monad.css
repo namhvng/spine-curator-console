@@ -37,3 +37,6 @@ main:has(.mtray){padding-bottom:440px!important}
 .monad .fit .tb th:first-child,.monad .fit .tb td:first-child{padding-left:16px}.monad .fit .tb th:last-child,.monad .fit .tb td:last-child{padding-right:16px}
 .monad .fit .tb td input{width:5em}.monad .fit .sbtn{white-space:nowrap;margin:2px 0}
 @media(max-width:900px) and (min-width:601px){.monad .fit .tb th,.monad .fit .tb td{padding-inline:6px;font-size:13px}}
+.depth{position:relative;padding:10px 16px 6px}.depth svg{display:block;margin:0 -16px;overflow:visible}.depth svg text{font-size:12px;fill:var(--mute);font-variant-numeric:tabular-nums}.depth svg .cap{paint-order:stroke;stroke:var(--card);stroke-width:4px}.depth svg rect:focus{outline:none}
+.depth-tip{position:absolute;z-index:3;transform:translate(-50%,-100%);pointer-events:none;background:var(--card);border:1px solid var(--line2);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:8px 10px;font-size:12px;white-space:nowrap;display:grid;gap:2px}.depth-tip span{display:flex;justify-content:space-between;gap:14px;color:var(--mute)}.depth-tip i{font-style:normal;color:var(--ink)}
+.monad .terms{overflow-x:auto}.monad .terms small{margin-left:6px;color:var(--mute2);font-weight:400}

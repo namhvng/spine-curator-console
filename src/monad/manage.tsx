@@ -8,6 +8,7 @@ import { Empty, fa, Kv, Meter, nf, pct } from "@/components/spine/kit";
 import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
 import { AAVE, aavePoolAbi, abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, PRESETS, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Preset, type Vault, type Which } from "./core";
 import { Borrowers, FeedCard, History, RewardTokens, Roles, Suppliers } from "./extra";
+import { DepthCard } from "./depth";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
 const Z = BigInt(0);
@@ -66,6 +67,7 @@ export function Credit({ v }: { v: Vault }) {
           {v.markets.flatMap((m) => (m.offers.some((o) => o.limit > Z || o.borrowed > Z) ? m.offers.filter((o) => o.limit > Z || o.borrowed > Z) : m.offers).map((o, i) => <tr key={m.key + o.rate}><td>{i === 0 ? <span className="asset"><TokenIcon t={m.collateral.token} z={24} />{m.collateral.token.symbol}</span> : ""}</td><td data-l="Maturity">{i === 0 ? <>{day(m.maturity)}{m.maturity <= now && <> <span className="tag a">Ended</span></>}</> : ""}</td><td data-l="Rate">{o.rate / 100}%</td><td data-l="Limit">{o.limit > Z ? fa(o.limit, v.asset.decimals, v.asset.symbol) : "Closed"}</td><td data-l="Used">{fa(o.borrowed, v.asset.decimals, v.asset.symbol)}</td><td>{i === 0 && <button className="sbtn" onClick={() => setMk(m)}>Edit offers</button>}</td></tr>))}
         </tbody></table></div> : <Empty><b>No markets yet.</b></Empty>}
       </div>
+      <DepthCard v={v} now={now} />
       <LoanCheck v={v} />
     </div>
   );
