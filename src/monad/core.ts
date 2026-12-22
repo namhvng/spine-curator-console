@@ -429,7 +429,8 @@ export const minOf = (...xs: bigint[]) => xs.reduce((a, b) => (b < a ? b : a));
 // ---- reads ----
 type Q = { address: Address; abi: Abi | readonly unknown[]; functionName: string; args?: readonly unknown[] };
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const unanswered = (x: any) => x.status === "failure" && !x.error?.walk?.((e: any) => ["ContractFunctionRevertedError", "ContractFunctionZeroDataError", "AbiDecodingZeroDataError", "ExecutionRevertedError"].includes(e?.name));
+// viem adds CallExecutionError only when the request itself failed, not when a contract inside it said no.
+const unanswered = (x: any) => x.status === "failure" && Boolean(x.error?.walk?.((e: any) => e?.name === "CallExecutionError"));
 export async function many(client: PublicClient, qs: Q[]): Promise<any[]> {
   if (!qs.length) return [];
   if (NO_MULTICALL) return Promise.all(qs.map((q) => client.readContract(q as any).catch(() => undefined)));

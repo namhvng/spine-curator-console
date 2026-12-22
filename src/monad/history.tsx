@@ -1,15 +1,17 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { erc20Abi, multicall3Abi, type Abi, type Address, type PublicClient } from "viem";
+import { createPublicClient, erc20Abi, http, multicall3Abi, type Abi, type Address, type PublicClient } from "viem";
 import { fmt, nf, Seg } from "@/components/spine/kit";
 import { ApyRows, useNetApy, type NetApy, type Rewards } from "./apy";
-import { indexer, useClient } from "./app";
-import { AAVE, aavePoolAbi, controllerAbi, units, vaultAbi, type Vault } from "./core";
+import { indexer } from "./app";
+import { AAVE, aavePoolAbi, chain, controllerAbi, units, vaultAbi, type Vault } from "./core";
 
 // The vault's past, read from Monad at old blocks. Nothing here is estimated from today's numbers except reward pay, which uses today's WMON price.
 const Z = BigInt(0), DAY = 86_400, WEEK = 7 * DAY, BIG = BigInt(10) ** BigInt(27);
 const MC3 = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address;
+// A second public node with its own limit, so the chart does not slow down the rest of the page.
+const past = createPublicClient({ chain, transport: http(process.env.NEXT_PUBLIC_MONAD_HISTORY_RPC || "https://rpc1.monad.xyz", { batch: { batchSize: 10 }, retryCount: 1 }) }) as PublicClient;
 const STEPS = [300, 900, 1800, 3600, 2 * 3600, 4 * 3600, 8 * 3600, 12 * 3600, DAY, 2 * DAY, 4 * DAY, WEEK, 2 * WEEK, 4 * WEEK];
 type Call = { address: Address; abi: Abi | readonly unknown[]; functionName: string; args?: readonly unknown[] };
 type Hold = { a: string; assets: number; tvl: number; price: number; rate?: number };
@@ -133,9 +135,8 @@ const kept = (a: string): Snap[] | undefined => { try { return JSON.parse(localS
 type View = "apy" | "price" | "deposits" | "borrowed";
 export function History({ v, borrowed }: { v: Vault; borrowed?: boolean }) {
   const [view, setView] = useState<View>("apy");
-  const client = useClient();
   const net = useNetApy([v]);
-  const q = useQuery({ queryKey: ["past", v.address], staleTime: 600_000, gcTime: 3_600_000, retry: 2, placeholderData: () => kept(v.address), queryFn: async () => { const past = await readPast(client, v); try { localStorage.setItem(keep(v.address), JSON.stringify(past)); } catch { /* only a shortcut */ } return past; } });
+  const q = useQuery({ queryKey: ["past", v.address], staleTime: 600_000, gcTime: 3_600_000, retry: 2, placeholderData: () => kept(v.address), queryFn: async () => { const rows = await readPast(past, v); try { localStorage.setItem(keep(v.address), JSON.stringify(rows)); } catch { /* only a shortcut */ } return rows; } });
   const points = q.data ? toPoints(q.data, net.rewards, net.of(v)) : [];
   return (
     <>
