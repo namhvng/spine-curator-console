@@ -1,4 +1,5 @@
 "use client";
+import { createPortal } from "react-dom";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -418,11 +419,38 @@ export function VaultTabs() {
   const tabs: [string, string][] = [["/monad/vaults", "All vaults"], ["/monad/vaults/launch", "Launch"], ["/monad/vaults/liquidation", "Liquidation"]];
   return <nav className="tabs subtabs" aria-label="Vaults">{tabs.map(([href, l]) => <Link key={href} href={href} className={path === href ? "on" : ""} aria-current={path === href ? "page" : undefined}>{l}</Link>)}</nav>;
 }
-export function TokenIcon({ t, z = 32 }: { t: { symbol: string; icon?: string }; z?: number }) {
+export function TokenIcon({ t, z = 32, tip = true }: { t: { symbol: string; icon?: string }; z?: number; tip?: boolean }) {
   const [bad, setBad] = useState(false);
   // eslint-disable-next-line @next/next/no-img-element
-  if (t.icon && !bad) return <img className="ic" src={t.icon} alt={t.symbol} title={t.symbol} width={z} height={z} style={{ width: z, height: z }} onError={() => setBad(true)} />;
-  return <span className="ic" title={t.symbol} style={{ width: z, height: z, fontSize: Math.round(z * 0.36), background: "#6e56cf" }}>{t.symbol.replace(/[^A-Za-z0-9]/g, "").slice(0, 2)}</span>;
+  if (t.icon && !bad) return <img className="ic" src={t.icon} alt={t.symbol} title={tip ? t.symbol : undefined} width={z} height={z} style={{ width: z, height: z }} onError={() => setBad(true)} />;
+  return <span className="ic" title={tip ? t.symbol : undefined} style={{ width: z, height: z, fontSize: Math.round(z * 0.36), background: "#6e56cf" }}>{t.symbol.replace(/[^A-Za-z0-9]/g, "").slice(0, 2)}</span>;
+}
+/** Overlapping round logos, as on app.spine.finance: hovering one slides the rest aside and shows its name. */
+export function LogoStack({ items }: { items: { id: string; name: string; icon?: string }[] }) {
+  const [on, setOn] = useState<{ i: number; x: number; y: number }>();
+  if (!items.length) return <>—</>;
+  const shown = items.slice(0, 4), h = on?.i;
+  const move = (i: number) => (h === undefined || i < h || (i === 0 && h === 0) ? 0 : h === 0 ? 15 + (i - 1) * 5 : i === h ? 15 : 30 + (i - h - 1) * 10);
+  return (
+    <span className="stk" role="img" aria-label={items.map((x) => x.name).join(", ")} onMouseLeave={() => setOn(undefined)}>
+      {shown.map((x, i) => (
+        <span key={x.id} style={{ transform: `translateX(${move(i)}px)`, zIndex: h === i ? 9 : 4 - i }}
+          onMouseEnter={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setOn({ i, x: r.left + i * 20 + 15 + (i ? 15 : 0), y: r.top }); }}>
+          <TokenIcon t={{ symbol: x.name, icon: x.icon }} z={30} tip={false} />
+        </span>
+      ))}
+      {items.length > 4 && <small style={{ transform: `translateX(${h === undefined ? 0 : move(3) + 5}px)` }}>+{items.length - 4}</small>}
+      {on && createPortal(<span className="stk-tip" style={{ left: on.x, top: on.y - 7 }}>{shown[on.i]?.name}</span>, document.body)}
+    </span>
+  );
+}
+/** The addresses Morpho lists on Monad for these deposit assets. */
+export function useMorphoVaults(assets: string[]) {
+  const list = [...new Set(assets.map((a) => a.toLowerCase()))].sort();
+  return useQuery({
+    queryKey: ["morpho-set", list.join()], enabled: list.length > 0, staleTime: 300_000,
+    queryFn: async () => new Set((await Promise.all(list.map((a) => fetchJson<{ vaults: { address: string }[] }>(`/monad/api/morpho?asset=${a}`).catch(() => ({ vaults: [] }))))).flatMap((r) => r.vaults.map((v) => v.address.toLowerCase()))),
+  });
 }
 export function Curator({ v }: { v: Vault }) {
   const c = v.curator ?? { name: short(v.owner) };

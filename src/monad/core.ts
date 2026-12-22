@@ -220,12 +220,12 @@ export type Feed = { address: Address; heartbeat: number; price?: number; update
 export type Collateral = { token: Token; lltv: number; ltv: number; softLltv: number; liqPenalty: number; borrowLimit: bigint; feed: Feed };
 export type Offer = { collateral: Address; maturity: number; rate: number; earlyExit: number; grace: number; limit: bigint; min: bigint; borrowed: bigint };
 export type Market = { key: string; collateral: Collateral; maturity: number; offers: Offer[] };
-export type SubVault = { address: Address; name: string; symbol: string; weight: number; active: boolean; assets: bigint; liquidity?: bigint; apy?: number; provider?: string; url?: string };
+export type SubVault = { address: Address; name: string; symbol: string; weight: number; active: boolean; assets: bigint; liquidity?: bigint; apy?: number; provider?: string; logo?: string; url?: string };
 export type Which = "vault" | "controller";
 export type Position = { collateral: Address; maturity: number; rate: number; earlyExit: number; debt: bigint };
 export type Backend = {
   vaults: { address: Address; name: string; symbol: string; listed?: boolean; curator?: { name: string; logoUrl?: string; websiteUrl?: string } }[];
-  subVaults: { address: Address; name: string; debtAddress?: Address; apy?: number; url?: string; provider?: { name?: string } }[];
+  subVaults: { address: Address; name: string; debtAddress?: Address; apy?: number; url?: string; provider?: { key?: string; name?: string; logoUrl?: string } }[];
   tokens: { address: Address; symbol: string; displayName: string; iconUrl?: string; decimals: number }[];
 };
 export type Vault = {
@@ -487,7 +487,7 @@ export async function readVault(client: PublicClient, address: Address, backend:
     badDebt: badDebt ? (badDebt[0] as bigint) - (badDebt[1] as bigint) : Z, debtFeed: feeds[0],
     subVaults: subs.map(([s, weight, active], i) => {
       const m = backend.subVaults.find((x) => x.address.toLowerCase() === s.toLowerCase());
-      return { address: s, weight: Number(weight), active, name: m?.name ?? subInfo[i * 4] ?? short(s), symbol: subInfo[i * 4 + 1] ?? "", assets: (held[i] ?? Z) as bigint, liquidity: subInfo[i * 4 + 3], apy: m?.apy, provider: m?.provider?.name, url: m?.url };
+      return { address: s, weight: Number(weight), active, name: m?.name ?? subInfo[i * 4] ?? short(s), symbol: subInfo[i * 4 + 1] ?? "", assets: (held[i] ?? Z) as bigint, liquidity: subInfo[i * 4 + 3], apy: m?.apy, provider: m?.provider?.name, logo: m?.provider?.key === "euler" ? "/logos/euler.svg" : m?.url?.includes("app.morpho.org") ? "/logos/morpho.png" : m?.provider?.logoUrl, url: m?.url };
     }),
     collaterals,
     markets: [...markets.values()].map((m) => ({ ...m, offers: m.offers.sort((x, y) => x.rate - y.rate) })).sort((x, y) => x.maturity - y.maturity),

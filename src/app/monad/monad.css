@@ -28,3 +28,8 @@ main:has(.mtray){padding-bottom:440px!important}
 .monad .pills a,.monad .tabs button{flex:none}
 @media(max-width:600px){.monad .pills{order:3;width:100%}}
 .monad .liq{border-bottom:1px solid var(--line,rgba(128,128,128,.25))}
+.monad .stk{display:inline-flex;align-items:center;padding-right:32px;vertical-align:middle}
+.monad .stk>span{position:relative;width:30px;height:30px;margin-right:-10px;border-radius:50%;transition:transform .2s ease-in-out}
+.monad .stk .ic{background-color:var(--card);box-shadow:0 0 0 2px var(--line2)}
+.monad .stk>small{margin-left:16px;font-size:12px;font-weight:500;transition:transform .2s ease-in-out}
+.stk-tip{position:fixed;z-index:1000;transform:translate(-50%,-100%);background:#202020;color:#fcfcfc;border-radius:8px;padding:6px 10px;font:500 12px/1.5 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap;pointer-events:none}
