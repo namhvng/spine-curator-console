@@ -176,7 +176,7 @@ export function useVaults(all = false) {
     queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend), refetchInterval: 60_000,
     queryFn: async () => {
       const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
-      const list = [...new Set([...backend!.vaults.map((v) => v.address), ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
+      const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
       const r = await Promise.allSettled(list.map((a) => load(client, a, backend!, tokens)));
       return { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
     },

@@ -51,7 +51,7 @@ export default function Earn() {
               ))}
             </tbody>
           </table>
-          {!rows.length && <Empty><b>{isPending ? "Loading vaults…" : data?.failed ? "Could not read the vaults from Monad." : "No vaults found."}</b></Empty>}
+          {!rows.length && <Empty><b>{isPending ? "Loading vaults…" : data?.failed ? "Could not read the vaults from Monad." : q ? "No vaults found." : "Spine has not listed a vault on Monad yet."}</b>{!isPending && !data?.failed && !q && <>Open one by address below, or see every vault under <Link className="vio" href="/monad/vaults">Vaults</Link>.</>}</Empty>}
         </div>
         <div className="open-by"><input value={addr} onChange={(e) => setAddr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} placeholder="Open a vault by address 0x…" spellCheck={false} aria-label="Vault address" /><button className="sbtn" disabled={!isAddress(addr.trim())} onClick={go}>Open vault</button></div>
       </div>

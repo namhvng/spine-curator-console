@@ -190,7 +190,7 @@ export type SubVault = { address: Address; name: string; symbol: string; weight:
 export type Which = "vault" | "controller";
 export type Position = { collateral: Address; maturity: number; rate: number; earlyExit: number; debt: bigint };
 export type Backend = {
-  vaults: { address: Address; name: string; symbol: string; curator?: { name: string; logoUrl?: string; websiteUrl?: string } }[];
+  vaults: { address: Address; name: string; symbol: string; listed?: boolean; curator?: { name: string; logoUrl?: string; websiteUrl?: string } }[];
   subVaults: { address: Address; name: string; apy?: number; url?: string; provider?: { name?: string } }[];
   tokens: { address: Address; symbol: string; displayName: string; iconUrl?: string; decimals: number }[];
 };
@@ -441,7 +441,7 @@ export async function readVault(client: PublicClient, address: Address, backend:
   const fee = (f: any) => ({ bps: Number(f?.[0] ?? 0), to: (f?.[1] ?? zeroAddress) as Address });
   const ta = (totalAssets ?? Z) as bigint, td = (totalDebt ?? Z) as bigint;
   return {
-    address, controller, name, symbol, decimals: Number(decimals), asset: tokens[asset.toLowerCase()], curator: b?.curator, listed: Boolean(b),
+    address, controller, name, symbol, decimals: Number(decimals), asset: tokens[asset.toLowerCase()], curator: b?.curator, listed: Boolean(b && b.listed !== false),
     owner, controllerOwner: cOwner, ownerIsContract: Boolean(code && code !== "0x"), managers,
     totalAssets: ta, totalSupply: totalSupply ?? Z, sharePrice: units(perShare ?? Z, tokens[asset.toLowerCase()].decimals), totalDebt: td, available: ta > td ? ta - td : Z,
     depositCap: depositCap ?? Z, maxDeposit: maxDeposit ?? Z, perfFee: fee(perfFee), mgtFee: fee(mgtFee), ctrlMgtFee: fee(cMgt), earlyExitTo: exitTo ?? zeroAddress,

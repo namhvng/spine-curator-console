@@ -16,9 +16,12 @@ export async function GET(req: Request) {
   const address = q.get("address") ?? "";
   try {
     if (kind === "lists") {
-      const [v, s, t] = await Promise.allSettled([get("vaults?chainId=143", 60), get("sub-vaults?chainId=143", 60), get("tokens/chain/143", 300)]);
+      const [v, all, s, t] = await Promise.allSettled([get("vaults?chainId=143", 60), get("vaults?chainId=143&env=all", 60), get("sub-vaults?chainId=143", 60), get("tokens/chain/143", 300)]);
       const val = (r: PromiseSettledResult<Record<string, unknown>>, k: string) => (r.status === "fulfilled" ? (r.value[k] ?? []) : []);
-      return NextResponse.json({ vaults: val(v, "vaults"), subVaults: val(s, "subVaults"), tokens: val(t, "tokens"), ok: [v, s, t].every((r) => r.status === "fulfilled") });
+      const listed = new Set((val(v, "vaults") as { address: string }[]).map((x) => x.address.toLowerCase()));
+      // Vaults Spine knows but has not listed are for curators only.
+      const vaults = (val(all, "vaults") as { address: string }[]).map((x) => ({ ...x, listed: listed.has(x.address.toLowerCase()) }));
+      return NextResponse.json({ vaults: vaults.length ? vaults : val(v, "vaults"), subVaults: val(s, "subVaults"), tokens: val(t, "tokens"), ok: [v, all, s, t].every((r) => r.status === "fulfilled") });
     }
     if (!ADDR.test(address)) return NextResponse.json({ error: "Bad address" }, { status: 400 });
     if (kind === "history") {
