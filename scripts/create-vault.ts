@@ -20,7 +20,17 @@ const state = fs.existsSync(process.env.STATE_FILE || "state.json") ? JSON.parse
 const save = () => fs.writeFileSync(process.env.STATE_FILE || "state.json", JSON.stringify(state, null, 1));
 
 async function send(label: string, to: Address, data: Hex) {
-  await pub.call({ account: acct.address, to, data }); // simulate first
+  // Simulate first. RISE's public RPC is load-balanced and a node can lag a block behind the
+  // previous transaction, so retry a failed simulation a few times before giving up.
+  for (let i = 0; ; i++) {
+    try {
+      await pub.call({ account: acct.address, to, data });
+      break;
+    } catch (e) {
+      if (i >= 4) throw e;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
   const hash = await wal.sendTransaction({ to, data, chain, account: acct });
   const r = await pub.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`${label} reverted ${hash}`);
