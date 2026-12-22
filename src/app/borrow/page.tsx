@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { isHex } from "viem";
-import { useMarkets } from "@/lib/useLending";
+import { ONLY_LISTED, useMarkets } from "@/lib/useLending";
 import { useStore } from "@/lib/store";
 import { maxLtv } from "@/lib/user";
 import type { MarketDetail } from "@/lib/user";
@@ -110,12 +110,14 @@ export default function BorrowPage() {
             </Empty>
           )}
         </div>
+        {!ONLY_LISTED && (
         <div className="open-by">
           <input value={open} onChange={(e) => setOpen(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} placeholder="Open a market by Morpho ID 0x…" spellCheck={false} aria-label="Market ID" />
           <button className="sbtn" disabled={!okId(open)} onClick={go}>
             Open market
           </button>
         </div>
+        )}
       </div>
     </section>
   );

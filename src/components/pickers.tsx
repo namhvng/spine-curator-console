@@ -4,7 +4,9 @@ import { useState } from "react";
 import type { Address, Hex, PublicClient } from "viem";
 import { usePublicClient } from "wagmi";
 import { adapterIdData, collateralIdData, marketIdData, morphoMarketId, type MarketParams } from "@/lib/ids";
-import { readMarketParams, readTokens, type VaultSnapshot } from "@/lib/reader";
+import { readMany, readMarketParams, readTokens, type VaultSnapshot } from "@/lib/reader";
+import { ADDR } from "@/lib/config";
+import { oracleAbi } from "@/lib/abis/erc20Abi";
 import { asAddress } from "@/lib/format";
 import { AddressInput, Field, Input, Select } from "./ui";
 
@@ -30,6 +32,18 @@ export function useMarketPicker(snap: VaultSnapshot, title = "Market") {
     ? { params: known.params, label: `${known.collateral.symbol}/${known.loan.symbol} ${Number(known.params.lltv) / 1e16}%` }
     : custom.data ?? undefined;
   const wrongLoan = picked && picked.params.loanToken.toLowerCase() !== snap.asset.address.toLowerCase();
+  // The Morpho market adapter only works with markets on its own rate model (else IrmMismatch),
+  // and a market whose oracle reverts can't be borrowed from or liquidated.
+  const health = useQuery({
+    queryKey: ["market-health", picked?.params.irm, picked?.params.oracle],
+    enabled: Boolean(client && picked),
+    queryFn: async () => {
+      const p = picked!.params;
+      const [price] = await readMany(client!, [{ address: p.oracle, abi: oracleAbi, functionName: "price" }]);
+      return { irmOk: p.irm.toLowerCase() === ADDR.adaptiveCurveIrm.toLowerCase(), oracleOk: price !== undefined && price > BigInt(0) };
+    },
+  });
+  const unusable = health.data && (!health.data.irmOk || !health.data.oracleOk);
 
   const ui = (
     <>
@@ -53,9 +67,11 @@ export function useMarketPicker(snap: VaultSnapshot, title = "Market") {
         </Field>
       )}
       {wrongLoan && <span className="danger small">This market&apos;s loan token is not the vault asset.</span>}
+      {health.data && !health.data.irmOk && <span className="danger small">This market doesn&apos;t use Morpho&apos;s adaptive rate model, so the vault&apos;s adapter can&apos;t supply to it (IrmMismatch). Create a market with the adaptive IRM instead.</span>}
+      {health.data && !health.data.oracleOk && <span className="danger small">This market&apos;s oracle doesn&apos;t return a price, so nobody can borrow from it or be liquidated. Don&apos;t send funds to it.</span>}
     </>
   );
-  return { picked: wrongLoan ? undefined : picked, ui };
+  return { picked: wrongLoan || unusable ? undefined : picked, ui };
 }
 
 export type PickedCap = { idData: Hex; label: string } | undefined;

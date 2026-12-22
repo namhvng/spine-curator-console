@@ -16,12 +16,16 @@ export const CONFIG_MARKETS = envList(process.env.NEXT_PUBLIC_MARKETS).filter((a
 
 const uniq = <T extends string>(xs: T[]) => [...new Map(xs.map((x) => [x.toLowerCase(), x])).values()];
 
+/** NEXT_PUBLIC_ONLY_LISTED=1: Earn shows only NEXT_PUBLIC_VAULTS, Borrow only their markets (plus NEXT_PUBLIC_MARKETS). */
+export const ONLY_LISTED = process.env.NEXT_PUBLIC_ONLY_LISTED === "1";
+
 export const isListedVault = (a?: string) => !!a && CONFIG_VAULTS.some((v) => v.toLowerCase() === a.toLowerCase());
 
 /** Listed vaults first, then any the visitor opened, then every Vault V2 the indexer found on RISE. */
 export function useVaultAddresses() {
   const userVaults = useStore((s) => s.userVaults);
-  const { data } = useApi<{ vaults: { address: Address }[] }>("/api/vaults", 120_000);
+  const { data } = useApi<{ vaults: { address: Address }[] }>(ONLY_LISTED ? undefined : "/api/vaults", 120_000);
+  if (ONLY_LISTED) return uniq([...CONFIG_VAULTS]);
   return uniq([...CONFIG_VAULTS, ...userVaults, ...(data?.vaults ?? []).slice(0, 30).map((v) => v.address)]);
 }
 
@@ -75,8 +79,8 @@ export function useMarkets() {
   const client = usePublicClient() as PublicClient | undefined;
   const { vaults, loading } = useVaults();
   const userMarkets = useStore((s) => s.userMarkets);
-  const { data } = useApi<{ markets: { id: Hex }[] }>("/api/markets", 120_000);
-  const ids = uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS, ...userMarkets, ...(data?.markets ?? []).map((m) => m.id)]);
+  const { data } = useApi<{ markets: { id: Hex }[] }>(ONLY_LISTED ? undefined : "/api/markets", 120_000);
+  const ids = ONLY_LISTED ? uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS]) : uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS, ...userMarkets, ...(data?.markets ?? []).map((m) => m.id)]);
   const qs = useQueries({
     queries: ids.map((id) => ({
       queryKey: ["user-market", id.toLowerCase()],

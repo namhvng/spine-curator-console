@@ -8,6 +8,7 @@ import { chain } from "./config";
 import { vaultV2Abi } from "./abis/vaultV2Abi";
 import { morphoAbi } from "./abis/morphoAbi";
 import { reportError } from "./api";
+import { simulateWithRetry } from "./simulate";
 
 export type Step = { label: string; to: Address; data: Hex };
 export type StepState = "todo" | "now" | "done" | "fail";
@@ -54,7 +55,8 @@ export function useTxFlow() {
     for (let i = 0; i < list.length; i++) {
       setState((s) => s.map((x, j) => (j === i ? "now" : x)));
       try {
-        await client.call({ account: address, to: list[i].to, data: list[i].data });
+        // first step: one quick check; later steps depend on the previous one, so allow for a lagging node
+        await simulateWithRetry(client, address, list[i].to, list[i].data, i === 0 ? 1 : 6);
         const hash = await wallet.sendTransaction({ to: list[i].to, data: list[i].data, chain, account: address });
         const r = await client.waitForTransactionReceipt({ hash });
         if (r.status !== "success") throw new Error("Transaction reverted");

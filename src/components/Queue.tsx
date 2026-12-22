@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { Address, Hex, PublicClient } from "viem";
 import { BaseError, ContractFunctionRevertedError, decodeErrorResult, encodeFunctionData } from "viem";
 import { useAccount, usePublicClient, useSwitchChain, useWalletClient } from "wagmi";
+import { simulateWithRetry } from "@/lib/simulate";
 import { chain } from "@/lib/config";
 import { describeCall, encVault, type Action } from "@/lib/actions";
 import { vaultV2Abi } from "@/lib/abis/vaultV2Abi";
@@ -114,11 +115,11 @@ function WalletExec({ actions, vault }: { actions: Action[]; vault?: Address }) 
       allVault && batch
         ? [{ ids: actions.map((a) => a.id), to: vault!, data: encVault("multicall", [actions.map((a) => a.data)]), label: "vault.multicall" }]
         : actions.map((a) => ({ ids: [a.id], to: a.to, data: a.data, label: a.label }));
-    for (const step of steps) {
+    for (const [n, step] of steps.entries()) {
       const set = (s: Status[string]) => setStatus((p) => ({ ...p, ...Object.fromEntries(step.ids.map((id) => [id, s])) }));
       try {
         set({ state: "sending", info: "Simulating" });
-        await client.call({ account: address, to: step.to, data: step.data });
+        await simulateWithRetry(client, address, step.to, step.data, n === 0 ? 1 : 6);
         set({ state: "sending", info: "Confirm in wallet" });
         const hash = await wallet.sendTransaction({ to: step.to, data: step.data, chain, account: address });
         set({ state: "sending", info: "Waiting for confirmation", hash });
@@ -236,7 +237,7 @@ function SafeExec({ actions }: { actions: Action[] }) {
     const data = encodeFunctionData({ abi: safeAbi, functionName: "execTransaction", args: [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, combineSignatures(sigs)] });
     try {
       setMsg("Simulating");
-      await client.call({ account: address, to: pkg.safe, data });
+      await simulateWithRetry(client, address, pkg.safe, data);
       const h = await wallet.sendTransaction({ to: pkg.safe, data, chain, account: address });
       setMsg("Waiting for confirmation");
       const r = await client.waitForTransactionReceipt({ hash: h });

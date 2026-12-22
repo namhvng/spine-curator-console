@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { isAddress } from "viem";
-import { isListedVault, useVaults } from "@/lib/useLending";
+import { isListedVault, ONLY_LISTED, useVaults } from "@/lib/useLending";
 import { vaultApy, vaultLiquidity } from "@/lib/user";
 import { useStore } from "@/lib/store";
 import type { VaultSnapshot } from "@/lib/reader";
@@ -115,12 +115,14 @@ export default function EarnPage() {
             {e.address.slice(0, 10)}…: {e.message}
           </p>
         ))}
+        {!ONLY_LISTED && (
         <div className="open-by">
           <input value={open} onChange={(e) => setOpen(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} placeholder="Open a vault by address 0x…" spellCheck={false} aria-label="Vault address" />
           <button className="sbtn" disabled={!isAddress(open.trim())} onClick={go}>
             Open vault
           </button>
         </div>
+        )}
       </div>
       <p className="mute" style={{ fontSize: 13, marginTop: 12 }}>
         Morpho Vault V2 on RISE. Deposits go to the vault&apos;s liquidity market; the curator&apos;s caps decide where the rest can be lent.
