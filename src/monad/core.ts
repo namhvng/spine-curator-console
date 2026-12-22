@@ -219,6 +219,14 @@ export const AAVE = {
 };
 export const isAave = (a: string) => AAVE.markets.some((m) => m.address.toLowerCase() === a.toLowerCase());
 export const aavePoolAbi = parseAbi(["function getReserveData(address asset) view returns ((uint256 configuration, uint128 liquidityIndex, uint128 currentLiquidityRate, uint128 variableBorrowIndex, uint128 currentVariableBorrowRate, uint128 currentStableBorrowRate, uint40 lastUpdateTimestamp, uint16 id, address aTokenAddress, address stableDebtTokenAddress, address variableDebtTokenAddress, address interestRateStrategyAddress, uint128 accruedToTreasury, uint128 unbacked, uint128 isolationModeTotalDebt))"]);
+/** Merkl's distributor on Monad. Only the earner, or an operator it approved, can claim. address(0) as operator means anyone. */
+export const MERKL = "0x3Ef3D8bA38EBe18DB133cEc108f4D14CE00Dd9Ae" as Address;
+export const merklAbi = parseAbi([
+  "function operators(address user, address operator) view returns (uint256)",
+  "function claim(address[] users, address[] tokens, uint256[] amounts, bytes32[][] proofs)",
+  "function token() view returns (address)",
+]);
+export type Owed = { token: Address; symbol: string; decimals: number; amount: string; claimed: string; pending: string; proofs: `0x${string}`[] };
 export type MorphoVault = { address: Address; name: string; symbol: string; total: string; withdrawable: string; apy: number | null };
 const safeAbi = parseAbi(["function getThreshold() view returns (uint256)", "function getOwners() view returns (address[])"]);
 /** "3 of 5" when the address is a Safe. */
@@ -533,12 +541,15 @@ export async function readAccount(client: PublicClient, v: Vault, user: Address)
       { address: v.controller, abi: controllerAbi, functionName: "positionCount", args: [user, c] },
     ]),
   ]);
-  const shares = (r[1] ?? Z) as bigint;
+  // A failed read is not a zero balance.
+  if (r[0] === undefined || r[1] === undefined) throw new Error("Could not read your balances from Monad");
+  const shares = r[1] as bigint;
   const idx = cs.flatMap((c, i) => Array.from({ length: Number(r[6 + i * 4 + 3] ?? 0) }, (_, k) => ({ c, k })));
   const extra: any[] = await many(client, [
     { address: v.address, abi: vaultAbi, functionName: "convertToAssets", args: [shares] },
     ...idx.map(({ c, k }) => ({ address: v.controller, abi: controllerAbi, functionName: "positionsOf", args: [user, c, BigInt(k)] })),
   ]);
+  if (extra.some((x) => x === undefined)) throw new Error("Could not read your positions from Monad");
   return {
     address: user, asset: r[0] ?? Z, shares, shareValue: (extra[0] ?? Z) as bigint, maxRedeem: r[2] ?? Z, assetAllowance: r[3] ?? Z, ctrlAllowance: r[4] ?? Z, isManager: Boolean(r[5]),
     collateral: Object.fromEntries(cs.map((c, i) => [c.toLowerCase(), { wallet: r[6 + i * 4] ?? Z, allowance: r[6 + i * 4 + 1] ?? Z, deposited: r[6 + i * 4 + 2] ?? Z }])),

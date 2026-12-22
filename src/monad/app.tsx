@@ -233,7 +233,8 @@ export function useVaults(all = false) {
     queryFn: async () => {
       const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
       const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
-      const r = await Promise.allSettled(list.map((a) => load(client, a, backend!, tokens)));
+      const again = (a: Address) => load(client, a, backend!, tokens).catch(() => new Promise((r) => setTimeout(r, 1000)).then(() => load(client, a, backend!, tokens)));
+      const r = await Promise.allSettled(list.map(again));
       const out = { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
       if (!all && !out.failed) save(out);
       return out;
@@ -304,6 +305,9 @@ export function txError(e: unknown): string {
 }
 export type Run = { label: string; to: Address; data: Hex };
 type S = "todo" | "now" | "done" | "fail";
+// A wallet that can't batch, or whose owner declined to turn batching on, answers with one of these. Nothing has been sent then.
+const NO_BATCH = [4200, 5700, 5710, 5740, 5750, 5760, -32601, -32602, -32004];
+const noBatch = (e: unknown) => e instanceof BaseError && Boolean(e.walk((x) => NO_BATCH.includes((x as { code?: number }).code ?? 0)));
 /** Checks each transaction, sends it from the connected wallet and waits for it, in order. */
 export function useRun() {
   const client = useClient();
@@ -319,6 +323,32 @@ export function useRun() {
     setSteps(list); setState(list.map(() => "todo")); setError(""); setBusy(true);
     const mark = (i: number, s: S) => setState((x) => x.map((y, j) => (j === i ? s : y)));
     let ok = true;
+    // Several changes go as one all-or-nothing batch with one signature, if the wallet can (EIP-5792).
+    if (list.length > 1) {
+      let id = "";
+      try {
+        const can = (await wallet.getCapabilities({ account: address, chainId: chain.id }).catch(() => undefined))?.atomic?.status;
+        if (can === "supported" || can === "ready") {
+          setState(list.map(() => "now"));
+          id = (await wallet.sendCalls({ account: address, chain, forceAtomic: true, calls: list.map((x) => ({ to: x.to, data: x.data })) })).id;
+          const s = await wallet.waitForCallsStatus({ id, timeout: 180_000 });
+          if (s.status !== "success") throw new Error("The batch failed on chain. Nothing was changed.");
+          setState(list.map(() => "done"));
+          list.forEach((_, i) => onDone?.(i, s.receipts?.at(-1)?.transactionHash ?? "0x"));
+          setBusy(false);
+          qc.invalidateQueries();
+          return true;
+        }
+      } catch (e) {
+        // Once a batch has been handed over, never send the same changes a second time.
+        if (id || !noBatch(e)) {
+          setState(list.map(() => "fail")); setError(txError(e)); setBusy(false);
+          qc.invalidateQueries();
+          return false;
+        }
+        setState(list.map(() => "todo"));
+      }
+    }
     for (let i = 0; i < list.length && ok; i++) {
       mark(i, "now");
       try {
@@ -432,6 +462,7 @@ function Tray() {
         ))}
       </ol>
       {notOwner && <p className="note note-warn">Your wallet is not the owner ({owners.map(short).join(", ")}). Use the Safe file.</p>}
+      {tray.length > 1 && !r.busy && <p className="small muted">All {tray.length} go in one signature if your wallet supports it. It may first ask to switch to a smart account.</p>}
       <Steps r={r} />
       {msg && <p className="small muted">{msg}</p>}
       <div className="tl-buttons">

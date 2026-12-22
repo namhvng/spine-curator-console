@@ -12,7 +12,21 @@ async function live(query: string): Promise<Opp[]> {
   return r.json();
 }
 
+type UserReward = { amount: string; claimed: string; pending: string; proofs?: string[]; token: { address: string; symbol: string; decimals: number } };
+/** What one address has earned at Merkl on Monad, with the proofs a claim needs. */
+async function earned(who: string) {
+  const r = await fetch(`${BASE}/users/${who}/rewards?chainId=143`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) throw new Error(`Merkl API ${r.status}`);
+  const all = (await r.json()) as { rewards?: UserReward[] }[];
+  return all.flatMap((c) => c.rewards ?? []).map((x) => ({ token: x.token.address, symbol: x.token.symbol, decimals: x.token.decimals, amount: x.amount, claimed: x.claimed, pending: x.pending, proofs: x.proofs ?? [] }));
+}
+
 export async function GET(req: Request) {
+  const who = new URL(req.url).searchParams.get("earner")?.toLowerCase();
+  if (who) {
+    if (!ADDR.test(who)) return NextResponse.json({ error: "Bad address" }, { status: 400 });
+    return earned(who).then((owed) => NextResponse.json({ owed }), (e) => NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 502 }));
+  }
   const list = [...new Set((new URL(req.url).searchParams.get("vaults") ?? "").toLowerCase().split(",").filter(Boolean))];
   if (!list.length || list.length > 40 || !list.every((a) => ADDR.test(a))) return NextResponse.json({ error: "Bad addresses" }, { status: 400 });
   try {

@@ -3,7 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useAccount } from "wagmi";
 import { Empty, fa, nf, pct, Stats, tok, usd } from "@/components/spine/kit";
 import { Net, TokenIcon, useClient, useNow, useVaults } from "@/monad/app";
-import { health, presentValue, readAccount } from "@/monad/core";
+import { health, presentValue, readAccount, type Account } from "@/monad/core";
 
 export default function Portfolio() {
   const { address } = useAccount();
@@ -11,18 +11,20 @@ export default function Portfolio() {
   const now = useNow();
   const { data, isPending } = useVaults(true);
   const vaults = data?.vaults ?? [];
-  const mine = useQueries({ queries: vaults.map((v) => ({ queryKey: ["me", v.address, address, v.readAt], enabled: Boolean(address), queryFn: () => readAccount(client, v, address!) })) });
-  const got = vaults.flatMap((v, i) => (mine[i]?.data ? [{ v, a: mine[i].data! }] : []));
+  const mine = useQueries({ queries: vaults.map((v) => ({ queryKey: ["me", v.address, address, v.readAt], enabled: Boolean(address), retry: 3, placeholderData: (p: Account | undefined) => p, queryFn: () => readAccount(client, v, address!) })) });
+  const got = vaults.flatMap((v, i) => (mine[i]?.data?.address === address ? [{ v, a: mine[i].data! }] : []));
   const lends = got.filter((x) => x.a.shares > BigInt(0));
   const loans = got.flatMap(({ v, a }) => a.positions.map((p) => ({ v, a, p, c: v.collaterals.find((c) => c.token.address.toLowerCase() === p.collateral.toLowerCase())! })));
   const $ = (v: (typeof vaults)[number], x: bigint) => tok(x, v.asset.decimals) * (v.debtFeed.price ?? 0);
   const wait = isPending || mine.some((m) => m.isLoading);
-  const none = (what: string) => <Empty><b>{!address ? "Connect a wallet to see your positions." : wait ? "Loading…" : what}</b></Empty>;
+  const missed = Boolean(address) && (Boolean(data?.failed) || mine.some((m) => m.isError));
+  const none = (what: string) => <Empty><b>{!address ? "Connect a wallet to see your positions." : wait ? "Loading…" : missed ? "Could not read everything from Monad. Reload to try again." : what}</b></Empty>;
+  const sum = (x: string) => (address && (wait || missed) && !got.length ? "…" : x);
   return (
     <section className="page wrap">
       <div className="ph"><div><h1>Portfolio</h1><p>Your deposits and loans in Spine vaults on Monad.</p></div><Net /></div>
       <div className="mgap">
-        <div className="card"><Stats items={[["Deposited", usd(lends.reduce((s, x) => s + $(x.v, x.a.shareValue), 0))], ["Borrowed", usd(loans.reduce((s, x) => s + $(x.v, presentValue(x.p.debt, x.p.rate, x.p.maturity, now)), 0))], ["Positions", lends.length + loans.length]]} /></div>
+        <div className="card"><Stats items={[["Deposited", sum(usd(lends.reduce((s, x) => s + $(x.v, x.a.shareValue), 0)))], ["Borrowed", sum(usd(loans.reduce((s, x) => s + $(x.v, presentValue(x.p.debt, x.p.rate, x.p.maturity, now)), 0)))], ["Positions", sum(String(lends.length + loans.length))]]} /></div>
         <div className="card"><div className="mhead"><h2>Deposits</h2></div>{lends.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Vault</th><th>Value</th><th>Shares</th></tr></thead><tbody>{lends.map(({ v, a }) => <tr key={v.address}><td><a className="asset" href={`/monad/lend/${v.address}`}><TokenIcon t={v.asset} z={24} />{v.name}</a></td><td data-l="Value">{fa(a.shareValue, v.asset.decimals, v.asset.symbol)}</td><td data-l="Shares">{nf(tok(a.shares, v.decimals), 4)}</td></tr>)}</tbody></table></div> : none("No deposits yet.")}</div>
         <div className="card"><div className="mhead"><h2>Loans</h2></div>{loans.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Market</th><th>Rate</th><th>To repay today</th><th>Owed at maturity</th><th>Maturity</th><th>LTV</th></tr></thead><tbody>{loans.map(({ v, a, p, c }, i) => { const h = health(v, a, c, now); return <tr key={i}><td><a className="asset" href={`/monad/borrow/${v.address}/${p.collateral.toLowerCase()}-${p.maturity}`}><TokenIcon t={c.token} z={24} />{c.token.symbol} / {v.asset.symbol}</a></td><td data-l="Rate">{p.rate / 100}%</td><td data-l="To repay today">{fa(presentValue(p.debt, p.rate - p.earlyExit, p.maturity, now), v.asset.decimals, v.asset.symbol)}</td><td data-l="At maturity">{fa(p.debt, v.asset.decimals, v.asset.symbol)}</td><td data-l="Maturity">{new Date(p.maturity * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}{p.maturity <= now && <span className="tag r">Past due</span>}</td><td data-l="LTV" className={h.ltv * 10000 > c.softLltv ? "red" : ""}>{pct(h.ltv, 1)} / {c.lltv / 100}%</td></tr>; })}</tbody></table></div> : none("No loans yet.")}</div>
       </div>

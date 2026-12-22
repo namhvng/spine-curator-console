@@ -5,8 +5,8 @@ import { encodeFunctionData, erc20Abi, formatUnits, isAddress, isAddressEqual, z
 import { useAccount } from "wagmi";
 import { LineChart } from "@/components/spine/LineChart";
 import { Empty, fa, fmt, Kv, nf, pct, Seg, tok, usd } from "@/components/spine/kit";
-import { Addr, indexer, Steps, TokenIcon, txError, useBackend, useClient, useGate, useHistory, useMonad, useNow, useRun } from "./app";
-import { A, changeCall, controllerAbi, EXPLORER, health, managerAbi, many, readAccount, readFeeds, readSafes, readTokens, span, vaultAbi, type Account, type Collateral, type Position, type Token, type Vault } from "./core";
+import { Addr, fetchJson, indexer, Steps, TokenIcon, txError, useBackend, useClient, useGate, useHistory, useMonad, useNow, useRun } from "./app";
+import { A, changeCall, controllerAbi, EXPLORER, health, managerAbi, many, MERKL, merklAbi, readAccount, readFeeds, readSafes, readTokens, span, vaultAbi, type Account, type Collateral, type Owed, type Position, type Token, type Vault } from "./core";
 import { addrBad, amount, F, num } from "./form";
 
 // Parts of the manage and liquidation pages that go beyond one setting.
@@ -205,36 +205,63 @@ export function FeedCard({ v }: { v: Vault }) {
   );
 }
 
-/** Reward tokens that destinations pay to the vault. */
+/** Rewards the vault earned: what waits at Merkl, what already sits in the vault, and one button to take it out. */
 export function RewardTokens({ v }: { v: Vault }) {
   const client = useClient();
+  const { address } = useAccount();
   const { data: b } = useBackend();
   const add = useMonad((s) => s.add);
-  const [f, setF] = useState({ t: "", n: "", to: v.owner as string });
-  const typed = f.t.trim();
+  const gate = useGate(), r = useRun();
+  const [to, setTo] = useState(v.owner as string);
+  const [other, setOther] = useState("");
+  const typed = other.trim(), own = [v.asset.address, ...v.subVaults.map((s) => s.address)].map((x) => x.toLowerCase());
   const q = useQuery({
-    queryKey: ["rewards", v.address, v.readAt, isAddress(typed) ? typed : "", b?.tokens.length], enabled: Boolean(b), placeholderData: (p) => p,
+    queryKey: ["rewards", v.address, address, v.readAt, isAddress(typed) ? typed : "", b?.tokens.length], enabled: Boolean(b), placeholderData: (p) => p,
     queryFn: async () => {
-      const no = [v.asset.address, ...v.subVaults.map((s) => s.address)].map((x) => x.toLowerCase());
-      const list = [...new Set([A.wmon, ...b!.tokens.map((t) => t.address), ...(isAddress(typed) ? [typed] : [])].map((x) => x.toLowerCase()))].filter((x) => !no.includes(x)) as Address[];
-      const [held, tokens] = await Promise.all([many(client, list.map((a) => ({ address: a, abi: erc20Abi, functionName: "balanceOf", args: [v.address] }))), readTokens(client, list, b)]);
-      return list.map((a, i) => ({ t: tokens[a] as Token, n: held[i] as bigint | undefined }));
+      const merkl = await fetchJson<{ owed: Owed[] }>(`/monad/api/merkl?earner=${v.address}`).then((x) => x.owed, () => undefined);
+      // Merkl can pay through a wrapper that turns into the real token when claimed.
+      const real = await many(client, (merkl ?? []).map((o) => ({ address: o.token, abi: merklAbi, functionName: "token" })));
+      const owed = (merkl ?? []).map((o, i) => ({ ...o, real: ((real[i] as string | undefined) ?? o.token).toLowerCase() as Address }));
+      const list = [...new Set([A.wmon, ...owed.map((o) => o.real), ...b!.tokens.map((t) => t.address), ...(isAddress(typed) ? [typed] : [])].map((x) => x.toLowerCase()))].filter((x) => !own.includes(x)) as Address[];
+      const [held, tokens, ops] = await Promise.all([
+        many(client, list.map((a) => ({ address: a, abi: erc20Abi, functionName: "balanceOf", args: [v.address] }))), readTokens(client, list, b),
+        many(client, [zeroAddress, address ?? zeroAddress].map((o) => ({ address: MERKL, abi: merklAbi, functionName: "operators", args: [v.address, o] }))),
+      ]);
+      const rows = list.map((a, i) => {
+        const mine = owed.filter((o) => o.real === a), left = mine.filter((o) => BigInt(o.amount) > BigInt(o.claimed) && o.proofs.length);
+        return { t: tokens[a] as Token, held: held[i] as bigint | undefined, claim: left, ready: left.reduce((s, o) => s + BigInt(o.amount) - BigInt(o.claimed), Z), soon: mine.reduce((s, o) => s + BigInt(o.pending), Z) };
+      });
+      return { rows, merkl: Boolean(merkl), canClaim: ops.some((x) => x && x > Z) };
     },
   });
-  const cur = q.data?.find((x) => x.t.address.toLowerCase() === typed.toLowerCase()), held = (q.data ?? []).filter((x) => x.n && x.n > Z);
-  const blocked = isAddress(typed) && [v.asset.address, ...v.subVaults.map((s) => s.address)].some((x) => isAddressEqual(x, typed));
-  const n = cur ? amount(f.n, cur.t.decimals) : undefined;
-  const tBad = addrBad(f.t) || (blocked ? "The deposit asset and destination shares cannot be taken out" : cur && cur.n === undefined ? "Not a token on Monad" : false);
-  const nBad = Boolean(f.n) && cur?.n !== undefined && (n === undefined || n === Z ? "Not valid" : n > cur.n ? "More than the vault holds" : false);
-  const good = cur?.n && n && n > Z && n <= cur.n && !tBad && isAddress(f.to.trim()) && f.to.trim() !== zeroAddress;
+  const rows = (q.data?.rows ?? []).filter((x) => (x.held ?? Z) > Z || x.ready > Z || x.soon > Z || x.t.address.toLowerCase() === typed.toLowerCase());
+  const canClaim = Boolean(q.data?.canClaim), waiting = rows.some((x) => x.ready > Z || x.soon > Z);
+  const out = rows.map((x) => ({ ...x, n: (x.held ?? Z) + (canClaim ? x.ready : Z) })).filter((x) => x.n > Z);
+  const claims = canClaim ? out.flatMap((x) => x.claim) : [];
+  const toOk = isAddress(to.trim()) && to.trim() !== zeroAddress, isOwner = address && isAddressEqual(address, v.owner);
+  const calls = () => [
+    ...(claims.length ? [{ to: MERKL, label: "Claim from Merkl", data: encodeFunctionData({ abi: merklAbi, functionName: "claim", args: [claims.map(() => v.address), claims.map((o) => o.token), claims.map((o) => BigInt(o.amount)), claims.map((o) => o.proofs)] }) }] : []),
+    ...out.map((x) => changeCall(v, "vault", "withdrawRewardTokens", [x.t.address, x.n, to.trim() as Address], `Withdraw ${fa(x.n, x.t.decimals, x.t.symbol)}`)),
+  ];
+  // A delay on this change, or an owner that is not this wallet, goes through the changes list instead.
+  const direct = isOwner && !(v.delays["vault:withdrawRewardTokens"] ?? 0);
+  const show = (n: bigint, t: Token) => (n > Z && tok(n, t.decimals) < 0.0001 ? `< 0.0001 ${t.symbol}` : fa(n, t.decimals, t.symbol));
   return (
-    <div className="card"><div className="mhead"><h2>Reward tokens</h2><span className="mute small">{held.length ? "" : q.data ? "None found in the vault" : ""}</span></div>
-      {held.map((x) => <div className="pend" key={x.t.address}><span className="asset"><TokenIcon t={x.t} z={24} />{fa(x.n!, x.t.decimals, x.t.symbol)}</span><button className="sbtn" onClick={() => setF({ ...f, t: x.t.address, n: formatUnits(x.n!, x.t.decimals) })}>Withdraw</button></div>)}
+    <div className="card"><div className="mhead"><div><h2>Rewards</h2><p>Extra tokens such as WMON that the destinations pay this vault.</p></div></div>
+      {rows.length > 0 && <div className="fit"><table className="tb stack la"><thead><tr><th>Token</th><th>Still being counted</th><th>Ready at Merkl</th><th>In the vault</th></tr></thead><tbody>
+        {rows.map((x) => <tr key={x.t.address}><td><span className="asset"><TokenIcon t={x.t} z={24} />{x.t.symbol}</span></td><td data-l="Being counted">{show(x.soon, x.t)}</td><td data-l="Ready at Merkl">{show(x.ready, x.t)}</td><td data-l="In the vault">{x.held === undefined ? "—" : show(x.held, x.t)}</td></tr>)}
+      </tbody></table></div>}
+      {!rows.length && <Empty><b>{q.isPending ? "Looking for rewards…" : "No rewards yet."}</b></Empty>}
+      {q.data && !q.data.merkl && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>Merkl did not answer, so only what is in the vault is shown.</p>}
+      {waiting && !canClaim && <p className="note" style={{ margin: "12px 16px 0" }}>Merkl has not switched on claiming for this vault yet. A Spine vault can’t claim by itself, so <a className="vio" href="https://docs.merkl.xyz/earn-with-merkl/autoclaim" target="_blank" rel="noreferrer">ask Merkl’s team</a> to set up autoclaim for {v.address}.</p>}
       <div className="mform">
-        <F wide label="Token address" value={f.t} onChange={(t) => setF({ ...f, t })} bad={tBad} hint={cur?.n !== undefined ? `The vault holds ${fa(cur.n, cur.t.decimals, cur.t.symbol)}` : "Any token paid to the vault, except the deposit asset"} />
-        <F label="Amount" unit={cur?.t.symbol} value={f.n} onChange={(x) => setF({ ...f, n: x })} bad={nBad} /><F label="Send to" value={f.to} onChange={(to) => setF({ ...f, to })} bad={addrBad(f.to)} />
+        <F label="Send to" value={to} onChange={setTo} bad={addrBad(to)} />
+        <F label="Another token (optional)" value={other} onChange={setOther} placeholder="0x…" bad={addrBad(other) || (own.includes(typed.toLowerCase()) && "The deposit asset and destination shares cannot be taken out")} />
       </div>
-      <div className="mact"><button className="btn btn-primary" disabled={!good} onClick={() => add(changeCall(v, "vault", "withdrawRewardTokens", [typed as Address, n!, f.to.trim() as Address], `Withdraw ${f.n} ${cur!.t.symbol}`))}>Add to changes</button></div>
+      <Steps r={r} />
+      <div className="mact"><button className="btn btn-primary" disabled={r.busy || (gate.ready && (!out.length || !toOk))} onClick={() => { if (!gate.ready) return gate.act(); if (direct) r.run(calls()); else add(calls()); }}>
+        {!gate.ready ? gate.label : `${claims.length ? "Claim and withdraw" : "Withdraw"} ${out.length ? out.map((x) => show(x.n, x.t)).join(" + ") : "rewards"}${direct ? "" : " (add to changes)"}`}
+      </button></div>
     </div>
   );
 }
