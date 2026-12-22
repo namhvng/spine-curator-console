@@ -311,7 +311,7 @@ export async function readVault(
     let label = id.slice(0, 10);
     if (m) {
       kind = "market";
-      label = `${tok(m.params.collateralToken).symbol}/${tok(m.params.loanToken).symbol} ${Number(m.params.lltv) / 1e16}%`;
+      label = `${tok(m.params.collateralToken).symbol}/${tok(m.params.loanToken).symbol} ${Number(m.params.lltv) / 1e16}% (${morphoMarketId(m.params).slice(0, 8)}…)`;
     } else {
       const t = decodeTagAddress(idData);
       if (t?.tag === "this") { kind = "adapter"; label = `Adapter ${t.addr.slice(0, 8)}…`; }
