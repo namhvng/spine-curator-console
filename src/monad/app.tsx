@@ -401,13 +401,23 @@ export function useGate() {
   return { ready: true, label: "", act: () => {} };
 }
 
+/** Whether the connected wallet can send several changes as one batch. Undefined until known. */
+function useCanBatch() {
+  const { data: wallet } = useWalletClient();
+  const { address, connector } = useAccount();
+  return useQuery({
+    queryKey: ["batch", address, connector?.uid], enabled: Boolean(wallet && address), staleTime: Infinity,
+    queryFn: () => wallet!.getCapabilities({ account: address, chainId: chain.id }).then((c) => c?.atomic?.status === "supported" || c?.atomic?.status === "ready", () => false),
+  }).data;
+}
+
 /** Curator changes collected across pages: check them, send them, or hand them to a Safe. */
 function Tray() {
   const { tray, drop, clear, record } = useMonad();
   const client = useClient();
   const gate = useGate();
   const { address } = useAccount();
-  const r = useRun();
+  const r = useRun(), batch = useCanBatch();
   const { data } = useVaults(true);
   const [checks, setChecks] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState("");
@@ -462,7 +472,7 @@ function Tray() {
         ))}
       </ol>
       {notOwner && <p className="note note-warn">Your wallet is not the owner ({owners.map(short).join(", ")}). Use the Safe file.</p>}
-      {tray.length > 1 && !r.busy && <p className="small muted">All {tray.length} go in one signature if your wallet supports it. It may first ask to switch to a smart account.</p>}
+      {tray.length > 1 && !r.busy && batch !== undefined && <p className="small muted">{batch ? `All ${tray.length} go in one signature. Your wallet may first ask to switch to a smart account.` : `This wallet can't combine changes, so it asks ${tray.length} times. MetaMask and Safe can do them in one.`}</p>}
       <Steps r={r} />
       {msg && <p className="small muted">{msg}</p>}
       <div className="tl-buttons">
