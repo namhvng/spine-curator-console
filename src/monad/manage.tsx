@@ -221,8 +221,8 @@ export function Routing({ v }: { v: Vault }) {
   const rate = (a: string) => {
     const m = dests.find((x) => x.address.toLowerCase() === a.toLowerCase());
     if (!m || m.apy === null) return "—";
-    const own = m.apy * 100, w = merkl.data?.[a.toLowerCase()], kind = m.live ? "now" : "7-day average";
-    return <><span className="green">{nf(own + (w?.apr ?? 0))}%</span><br /><small className="mute">{w && w.apr >= 0.005 ? `${nf(own)}% ${kind} + ${nf(w.apr)}% ${w.tokens.join(", ") || "rewards"}` : `${kind[0].toUpperCase()}${kind.slice(1)}${merkl.error ? ", rewards not loaded" : ""}`}</small></>;
+    const own = m.apy * 100, w = merkl.data?.[a.toLowerCase()];
+    return <><span className="green">{nf(own + (w?.apr ?? 0))}%</span>{w && w.apr >= 0.005 ? <><br /><small className="mute">{nf(own)}% + {nf(w.apr)}% {w.tokens.join(", ") || "rewards"}</small></> : merkl.error ? <><br /><small className="mute">Rewards not loaded</small></> : null}</>;
   };
   const waiting = morpho.isPending || aave.isPending, failed = [morpho.error && "Morpho", aave.error && "Aave"].filter(Boolean).join(" and ");
   const [find, setFind] = useState("");
@@ -265,7 +265,7 @@ export function Routing({ v }: { v: Vault }) {
           {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={m.from} z={24} /><span>{m.name} <Addr a={m.address} /></span></span></td><td data-l="APY">{rate(m.address)}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a">{m.closed}</span> : <button className="sbtn p" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
         </tbody></table></div> : <Empty><b>{waiting ? "Loading destinations…" : failed ? `${failed} did not answer. Reload to try again.` : find ? "No match." : `No more ${v.asset.symbol} destinations on Monad.`}</b></Empty>}
         {failed && offered.length > 0 && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>{failed} did not answer, so its destinations are missing. Reload to try again.</p>}
-        <p className="note" style={{ margin: "12px 16px 14px" }}>Adding a destination takes all routed {v.asset.symbol} out and puts it back in, so it fails if a current destination cannot pay out in full. Reward tokens such as WMON go to the vault, and the owner has to pass them on to lenders.</p>
+        <p className="note" style={{ margin: "12px 16px 14px" }}>Adding a destination takes all routed {v.asset.symbol} out and puts it back in, so it fails if a current destination cannot pay out in full. APY includes rewards. Morpho rates are 7-day averages, Aave’s is the rate now. Reward tokens such as WMON go to the vault, and the owner has to pass them on to lenders.</p>
       </div></div>
   );
 }

@@ -34,6 +34,9 @@ export const ASSETS: { address: Address; symbol: string; displayName: string; la
 /** SharpByte's owner and curator addresses on its own Morpho vaults on Monad. A Spine vault owned by one of them shows as SharpByte's, and so do the vaults launched for them below. */
 const SHARPBYTE = ["0x07A1eC352EF67BB5b8b75A7fF9540b27f9a53d71", "0x73fceD2CB2432ff354ab29E9dDc1FbDB203D8fDA"].map((a) => a.toLowerCase());
 /** Launched for SharpByte. Shown on Earn for everyone, before Spine lists them. */
+/** Spine's two test vaults, left out of Earn and Borrow for now. Still under Vaults, in Portfolio and at their own address. */
+const HIDDEN = ["0x30cbe526417efa1badec491d3771dad717380913", "0x38cc0dae2c4305c16f3d702f9a0260599e14654f"];
+export const isHidden = (a: string) => HIDDEN.includes(a.toLowerCase());
 export const SHARPBYTE_VAULTS = ["0xCaEDa662C6180f6242191E911904a786d177372B"].map((a) => a.toLowerCase());
 const curatorOf = (vault: string, listed: { name: string; logoUrl?: string } | undefined, owner?: string) =>
   /sharpbyte/i.test(listed?.name ?? "") || (!listed && (SHARPBYTE_VAULTS.includes(vault.toLowerCase()) || SHARPBYTE.includes(owner?.toLowerCase() ?? ""))) ? { name: "SharpByte", logoUrl: "/logos/sharpbyte.png" } : listed;

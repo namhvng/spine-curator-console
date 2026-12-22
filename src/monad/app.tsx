@@ -14,7 +14,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useWalletActions, WalletActionsContext } from "@/lib/wallet";
 import { SpineMark } from "@/components/spine/Header";
-import { ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
+import { isHidden, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
 
 // ---- wallet connection: Privy on Monad, separate from the RISE site's setup. Without a Privy app id it uses the browser wallet. ----
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
@@ -219,6 +219,7 @@ export function useVault(address?: string) {
   return useQuery({ queryKey: ["vault", address?.toLowerCase(), tokens.length], enabled: Boolean(ok && backend), refetchInterval: 30_000, queryFn: () => load(client, address as Address, backend!, tokens) });
 }
 /** Vaults Spine lists, those opened in this browser and, for curators, every vault the factory made. */
+const shown = (d: VaultList): VaultList => ({ ...d, vaults: d.vaults.filter((v) => !isHidden(v.address)) });
 export function useVaults(all = false) {
   const client = useClient();
   const { data: backend } = useBackend();
@@ -227,6 +228,7 @@ export function useVaults(all = false) {
   useEffect(() => { if (!all) setLast(saved()); }, [all]);
   return useQuery({
     placeholderData: (p?: VaultList) => p ?? last,
+    select: all ? undefined : shown,
     queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend), refetchInterval: 60_000,
     queryFn: async () => {
       const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
