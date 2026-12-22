@@ -7,6 +7,8 @@ const page = (n: number) => `first: ${n}, orderBy: blockTimestamp, orderDirectio
 
 const Q: Record<string, (a: string) => string> = {
   vaults: () => `{ spineVaultCreateds { spineVaultAddress } }`,
+  created: (a) => `{ spineVaultCreateds(first: 1, where: { spineVaultAddress: "${a}" }) { blockTimestamp transactionHash } }`,
+  suppliers: (a) => `{ deposits(${page(1000)}, where: { source: "${a}" }) { owner } }`,
   timelocks: (a) => `{
     submitted: timelockSubmitteds(${page(200)}, where: { source: "${a}" }) { user data executableAt expiresAt blockTimestamp transactionHash }
     accepted: timelockAccepteds(${page(200)}, where: { source: "${a}" }) { data blockTimestamp }

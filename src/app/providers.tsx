@@ -1,5 +1,6 @@
 "use client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { WagmiProvider, createConfig, http, useConnect, useDisconnect } from "wagmi";
 import { injected } from "wagmi/connectors";
@@ -58,7 +59,10 @@ function PrivyActions({ children }: { children: ReactNode }) {
 export function Providers({ children }: { children: ReactNode }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } }));
 
-  if (!PRIVY_APP_ID)
+  // Spine Monad brings its own Privy setup, for its own chain (src/monad/app.tsx).
+  const monad = usePathname().startsWith("/monad");
+
+  if (!PRIVY_APP_ID || monad)
     return (
       <WagmiProvider config={injectedConfig}>
         <QueryClientProvider client={qc}>

@@ -6,7 +6,7 @@ import { Addr, Curator, Loading, TokenIcon, useMonad, useVault } from "@/monad/a
 import { Credit, Overview, Routing, Settings, Timelocks } from "@/monad/manage";
 
 type T = "overview" | "routing" | "credit" | "timelocks" | "fees";
-const TABS: [T, string][] = [["overview", "Overview"], ["credit", "Credit book"], ["routing", "Routing"], ["fees", "Fees and roles"], ["timelocks", "Timelocks"]];
+const TABS: [T, string][] = [["overview", "Overview"], ["credit", "Creditbooks"], ["routing", "Routing"], ["fees", "Fees and roles"], ["timelocks", "Timelocks"]];
 
 export default function Manage({ params }: { params: Promise<{ vault: string }> }) {
   const { vault } = use(params);

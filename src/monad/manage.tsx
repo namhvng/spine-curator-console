@@ -3,9 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { encodeFunctionData, formatUnits, isAddress, isAddressEqual, maxUint256, zeroAddress, type Address, type Hex } from "viem";
 import { useAccount } from "wagmi";
+import { SearchBox } from "@/components/spine/bits";
 import { Empty, fa, Kv, Meter, nf, pct } from "@/components/spine/kit";
 import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
-import { abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, LOCKS, lockKey, many, readTokens, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type Offer, type Vault, type Which } from "./core";
+import { abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Vault, type Which } from "./core";
+import { Borrowers, FeedCard, History, RewardTokens, Roles, Suppliers } from "./extra";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
 const Z = BigInt(0);
@@ -16,10 +18,11 @@ export function Overview({ v }: { v: Vault }) {
   const now = useNow();
   const share = (x: bigint) => (v.totalAssets > Z ? Number(x) / Number(v.totalAssets) : 0);
   return (
+    <div className="mgap">
+    <History v={v} />
     <div className="cgrid" style={{ marginTop: 0 }}>
+      <Roles v={v} />
       <div className="card posc"><div className="ph2"><h2>Settings</h2></div>
-        <Kv k="Owner" v={<><Addr a={v.owner} /> {v.ownerIsContract ? <span className="tag g">Contract</span> : <span className="tag a">Single key</span>}</>} />
-        <Kv k="Controller owner" v={isAddressEqual(v.owner, v.controllerOwner) ? "Same" : <><Addr a={v.controllerOwner} /> <span className="tag a">Different</span></>} />
         <Kv k="Deposit cap" v={cap(v.depositCap, v)} /><Kv k="Can still be deposited" v={cap(v.maxDeposit, v)} /><Kv k="Performance fee" v={`${v.perfFee.bps / 100}%`} /><Kv k="Management fee" v={`${v.mgtFee.bps / 100}%`} />
         <Kv k="Soft liquidation delay" v={v.softLiqDelay ? span(v.softLiqDelay) : "Not set"} /><Kv k="Longest delay allowed" v={span(v.maxDelay)} />{v.badDebt > Z && <Kv k="Bad debt" v={<span className="red">{fa(v.badDebt, v.asset.decimals, v.asset.symbol)}</span>} />}
       </div>
@@ -32,12 +35,15 @@ export function Overview({ v }: { v: Vault }) {
         {!v.subVaults.length && <Kv k="Idle destinations" v="None" />}
       </div>
     </div>
+    <Suppliers v={v} />
+    <Borrowers vaults={[v]} />
+    </div>
   );
 }
 
 const useAdd = () => useMonad((s) => s.add);
 
-// ---- credit book ----
+// ---- creditbooks ----
 export function Credit({ v }: { v: Vault }) {
   const [edit, setEdit] = useState<Collateral | "new">();
   const [mk, setMk] = useState<Market | "new">();
@@ -76,10 +82,11 @@ function CollateralForm({ v, c, done }: { v: Vault; c?: Collateral; done: () => 
   const known = feed.data?.oracles[0] ?? (std && !feed.isLoading ? { address: std.feed, heartBeat: DEBT_FEED_HEARTBEAT } : undefined);
   const t = useQuery({ queryKey: ["tok", f.token], enabled: isAddress(f.token), queryFn: async () => (await readTokens(client, [f.token as Address], b))[f.token.toLowerCase()] });
   const [ltv, soft, lltv, pen] = [bps(f.ltv), bps(f.soft), bps(f.lltv), bps(f.pen)];
-  const limit = amount(f.limit, v.asset.decimals), hb = num(f.hb);
+  const limit = f.limit.trim() ? amount(f.limit, v.asset.decimals) : c && c.borrowLimit >= maxUint256 / BigInt(2) ? maxUint256 : undefined, hb = num(f.hb);
   const order = ltv !== undefined && soft !== undefined && lltv !== undefined && !(ltv < soft && soft < lltv && lltv < 10000) && "Use max below soft below liquidation";
+  const penBad = pen === 0 ? "Must be above 0" : pen !== undefined && lltv !== undefined && lltv * (10000 + pen) >= 100_000_000 && "Too high for this liquidation LTV: together they must stay under 100%";
   const hbBad = f.hb && !(Number.isInteger(hb) && hb > 0) ? "Whole seconds" : known && hb < known.heartBeat ? `Shorter than the feed's own ${known.heartBeat}` : false;
-  const ok = isAddress(f.token) && isAddress(f.feed) && ltv && soft && lltv && pen !== undefined && !order && limit && limit > Z && hb > 0 && !(f.hb && !(Number.isInteger(hb) && hb > 0));
+  const ok = isAddress(f.token) && isAddress(f.feed) && ltv && soft && lltv && pen && !penBad && !order && limit && limit > Z && hb > 0 && !(f.hb && !(Number.isInteger(hb) && hb > 0));
   return (
     <>
       <div className="mform">
@@ -87,7 +94,7 @@ function CollateralForm({ v, c, done }: { v: Vault; c?: Collateral; done: () => 
         {!c && <F wide label="Token address" value={f.token} onChange={set("token")} bad={addrBad(f.token)} hint={t.data ? `${t.data.symbol}, ${t.data.decimals} decimals` : undefined} />}
         <F wide label="Price feed" value={f.feed} onChange={set("feed")} bad={addrBad(f.feed)} hint={known && known.address.toLowerCase() !== f.feed.toLowerCase() ? <button className="link" onClick={() => setF((y) => ({ ...y, feed: known.address, hb: String(known.heartBeat) }))}>Use the known feed for this token</button> : undefined} />
         <F label="Heartbeat" unit="seconds" value={f.hb} onChange={set("hb")} bad={hbBad} /><F label="Max LTV" unit="%" value={f.ltv} onChange={set("ltv")} /><F label="Soft liquidation LTV" unit="%" value={f.soft} onChange={set("soft")} bad={order} /><F label="Liquidation LTV" unit="%" value={f.lltv} onChange={set("lltv")} />
-        <F label="Liquidation penalty" unit="%" value={f.pen} onChange={set("pen")} /><F label="Borrow limit" unit={v.asset.symbol} value={f.limit} onChange={set("limit")} hint="Across all its markets" />
+        <F label="Liquidation penalty" unit="%" value={f.pen} onChange={set("pen")} bad={penBad} /><F label="Borrow limit" unit={v.asset.symbol} value={f.limit} onChange={set("limit")} hint={c && c.borrowLimit >= maxUint256 / BigInt(2) ? "Leave blank for no limit" : "Across all its markets"} />
       </div>
       <div className="mact"><button className="btn btn-primary" disabled={!ok} onClick={() => { track(f.token as Address); add(changeCall(v, "controller", "setCollateral", [f.token, { lltv, ltv, softLltv: soft, liqPenalty: pen, borrowLimit: limit, priceData: { priceFeed: f.feed, heartbeat: hb } }], `${c ? "Change" : "Add"} collateral ${c?.token.symbol ?? t.data?.symbol ?? ""}`)); done(); }}>Add to changes</button><button className="btn" onClick={done}>Cancel</button></div>
     </>
@@ -103,7 +110,7 @@ function MarketForm({ v, m, done }: { v: Vault; m?: Market; done: () => void }) 
   const [when, setWhen] = useState(m ? new Date(m.maturity * 1000).toISOString().slice(0, 16) : "");
   const [exit, setExit] = useState(o0 ? String(o0.earlyExit / 100) : "0"), [grace, setGrace] = useState(o0 ? String(o0.grace / 3600) : "24"), [min, setMin] = useState(o0 ? formatUnits(o0.min, d) : "");
   const [rows, setRows] = useState<Row[]>(m ? m.offers.map((o) => ({ rate: String(o.rate / 100), limit: formatUnits(o.limit, d), old: o })) : [{ rate: "", limit: "" }]);
-  const [gen, setGen] = useState({ total: "", lo: "", hi: "", step: "0.5" });
+  const [gen, setGen] = useState({ total: "", lo: "", hi: "", step: "0.5", shape: "even" });
   const maturity = m?.maturity ?? utc(when), eb = bps(exit), gs = Math.round(num(grace) * 3600), mn = amount(min || "0", d);
   const filled = rows.filter((r) => r.rate || r.limit), parsed = filled.map((r) => ({ ...r, b: bps(r.rate), l: amount(r.limit, d) }));
   const errs = [
@@ -130,7 +137,10 @@ function MarketForm({ v, m, done }: { v: Vault; m?: Market; done: () => void }) 
     const t = num(gen.total), lo = num(gen.lo), hi = num(gen.hi), st = num(gen.step);
     if (!(t > 0 && lo > 0 && hi >= lo && st > 0) || (hi - lo) / st > 40) return;
     const n = Math.floor((hi - lo) / st + 1e-9) + 1;
-    setRows([...rows.filter((r) => r.old), ...Array.from({ length: n }, (_, i) => ({ rate: String(+(lo + i * st).toFixed(2)), limit: String(+(t / n).toFixed(2)) }))]);
+    // The same three shapes as Spine's app.
+    const w = Array.from({ length: n }, (_, i) => (gen.shape === "high" ? (i + 1) ** 2 : gen.shape === "middle" ? Math.exp(-Math.abs(i - (n - 1) / 2) / (n / 4)) : 1));
+    const sum = w.reduce((a, b) => a + b, 0);
+    setRows([...rows.filter((r) => r.old), ...w.map((x, i) => ({ rate: String(+(lo + i * st).toFixed(2)), limit: String(+((t * x) / sum).toFixed(2)) }))]);
   };
   const upd = (i: number, k: "rate" | "limit", x: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: x } : r)));
   return (
@@ -141,7 +151,7 @@ function MarketForm({ v, m, done }: { v: Vault; m?: Market; done: () => void }) 
         <F label="Early exit penalty" unit="%" value={exit} onChange={setExit} /><F label="Grace period" unit="hours" value={grace} onChange={setGrace} /><F label="Smallest loan" unit={v.asset.symbol} value={min} onChange={setMin} placeholder="0" />
       </div>
       <div className="mform" style={{ paddingTop: 0 }}>
-        <F label="Spread an amount" unit={v.asset.symbol} value={gen.total} onChange={(x) => setGen({ ...gen, total: x })} /><F label="From rate" unit="%" value={gen.lo} onChange={(x) => setGen({ ...gen, lo: x })} /><F label="To rate" unit="%" value={gen.hi} onChange={(x) => setGen({ ...gen, hi: x })} /><F label="Step" unit="%" value={gen.step} onChange={(x) => setGen({ ...gen, step: x })} /><div><button className="btn" onClick={spread}>Fill offers evenly</button></div>
+        <F label="Spread an amount" unit={v.asset.symbol} value={gen.total} onChange={(x) => setGen({ ...gen, total: x })} /><F label="From rate" unit="%" value={gen.lo} onChange={(x) => setGen({ ...gen, lo: x })} /><F label="To rate" unit="%" value={gen.hi} onChange={(x) => setGen({ ...gen, hi: x })} /><F label="Step" unit="%" value={gen.step} onChange={(x) => setGen({ ...gen, step: x })} /><label><span>Shape</span><select className="input" value={gen.shape} onChange={(e) => setGen({ ...gen, shape: e.target.value })}><option value="even">Even</option><option value="high">More at high rates</option><option value="middle">More in the middle</option></select></label><div><button className="btn" onClick={spread}>Fill offers</button></div>
       </div>
       <div className="scroll"><table className="tb la offers"><thead><tr><th>Fixed rate (%)</th><th>Limit at maturity ({v.asset.symbol})</th><th></th></tr></thead><tbody>
         {rows.map((r, i) => <tr key={i}><td><input aria-label="Rate" inputMode="decimal" value={r.rate} disabled={Boolean(r.old)} onChange={(e) => upd(i, "rate", e.target.value)} /></td><td><input aria-label="Limit" inputMode="decimal" value={r.limit} onChange={(e) => upd(i, "limit", e.target.value)} /></td><td>{r.old ? <><button className="sbtn" onClick={() => upd(i, "limit", "0")}>Close</button> {r.old.borrowed === Z && <button className="sbtn r" onClick={() => { add(changeCall(v, "controller", "removeBorrowConfig", [token, maturity, r.old!.rate], `Remove the ${r.old!.rate / 100}% offer`)); done(); }}>Remove</button>}</> : <button className="sbtn" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}</td></tr>)}
@@ -170,25 +180,30 @@ function LoanCheck({ v }: { v: Vault }) {
 }
 
 // ---- routing ----
+const MORPHO = { symbol: "Morpho", icon: "/logos/morpho.png" };
 export function Routing({ v }: { v: Vault }) {
-  const { data: b } = useBackend();
   const client = useClient();
   const add = useAdd();
   const [w, setW] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState<{ address: Address; name: string }[]>([]);
-  const [addr, setAddr] = useState("");
-  const [msg, setMsg] = useState("");
   const live = v.subVaults, rows = [...live.map((s) => ({ address: s.address, name: s.name, now: s as typeof s | undefined })), ...extra.map((e) => ({ ...e, now: undefined }))];
   const val = (r: (typeof rows)[number]) => w[r.address] ?? String(r.now?.weight ?? "");
   const total = rows.filter((r) => r.now?.active !== false).reduce((s, r) => s + (num(val(r)) || 0), 0);
-  const suggested = (b?.subVaults ?? []).filter((s) => (!s.debtAddress || isAddressEqual(s.debtAddress, v.asset.address)) && !rows.some((r) => r.address.toLowerCase() === s.address.toLowerCase()));
-  const addRow = async (a: string, name?: string) => {
-    setMsg("");
-    const [asset, n] = await many(client, ["asset", "name"].map((functionName) => ({ address: a as Address, abi: vaultAbi, functionName })));
-    if (!asset) return setMsg("That address is not a vault on Monad.");
-    if (!isAddressEqual(asset, v.asset.address)) return setMsg(`That vault does not use ${v.asset.symbol}.`);
-    setExtra((x) => [...x, { address: a as Address, name: name ?? n ?? a }]); setAddr("");
-  };
+  const morpho = useQuery({
+    queryKey: ["morpho", v.address, v.asset.address], staleTime: 60_000,
+    queryFn: async () => {
+      const { vaults } = await fetchJson<{ vaults: MorphoVault[] }>(`/monad/api/morpho?asset=${v.asset.address}`);
+      // Some Morpho vaults only accept approved wallets. Ask each one whether it takes this vault.
+      const gates = await many(client, vaults.flatMap((m) => ["canReceiveShares", "canSendAssets", "canSendShares", "canReceiveAssets"].map((functionName) => ({ address: m.address, abi: gateAbi, functionName, args: [v.address] }))));
+      return vaults.map((m, i) => ({ ...m, closed: gates.slice(i * 4, i * 4 + 4).includes(false) }));
+    },
+  });
+  const [find, setFind] = useState("");
+  const isIn = (a: string) => rows.some((r) => r.address.toLowerCase() === a.toLowerCase());
+  const onMorpho = (a: string) => morpho.data?.find((m) => m.address.toLowerCase() === a.toLowerCase());
+  const offered = (morpho.data ?? []).filter((m) => !isIn(m.address) && `${m.name} ${m.symbol} ${m.address}`.toLowerCase().includes(find.trim().toLowerCase()));
+  // Morpho V2 vaults always report 0 for maxWithdraw, so use Morpho's own figure for them.
+  const canPay = (r: (typeof rows)[number]) => { const m = onMorpho(r.address); return !r.now ? undefined : m ? minOf(r.now.assets, BigInt(m.withdrawable)) : r.now.liquidity === Z && r.now.assets > Z ? undefined : r.now.liquidity; };
   const changed = rows.filter((r) => num(val(r)) !== (r.now?.weight ?? NaN));
   const valid = total === 100 && rows.every((r) => Number.isInteger(num(val(r))) && num(val(r)) > 0);
   const save = () => {
@@ -200,13 +215,17 @@ export function Routing({ v }: { v: Vault }) {
     <div className="mgap"><div className="card">
       <div className="mhead"><div><h2>Where idle {v.asset.symbol} earns</h2><p>Weights are whole numbers that add up to 100.</p></div><span className={`tag ${total === 100 ? "g" : "a"}`}>Total {total}</span></div>
       {rows.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Destination</th><th>Holds</th><th>Can pay out now</th><th>Weight</th><th></th></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.address}><td>{r.name} <Addr a={r.address} />{!r.now && <span className="tag v">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{r.now?.liquidity !== undefined ? fa(r.now.liquidity, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <><button className="sbtn" onClick={() => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`))}>Turn {r.now.active ? "off" : "on"}</button> <button className="sbtn r" onClick={() => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`))}>Remove</button></> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
+        {rows.map((r) => <tr key={r.address}><td><span className="asset">{onMorpho(r.address) && <TokenIcon t={MORPHO} z={24} />}<span>{r.name} <Addr a={r.address} /></span></span>{!r.now && <span className="tag v">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{canPay(r) !== undefined ? fa(canPay(r)!, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <><button className="sbtn" onClick={() => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`))}>Turn {r.now.active ? "off" : "on"}</button> <button className="sbtn r" onClick={() => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`))}>Remove</button></> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
       </tbody></table></div> : <Empty><b>No destinations yet.</b>Idle {v.asset.symbol} stays in the vault and earns nothing.</Empty>}
       <div className="mact" style={{ paddingTop: 14 }}><button className="btn btn-primary" disabled={!changed.length || !valid} onClick={save}>Add to changes</button>{changed.length > 0 && !valid && <span className="err">{total !== 100 ? `Weights add up to ${total}, not 100` : "Every weight must be a whole number above 0"}</span>}</div>
     </div>
-      <div className="card"><div className="mhead"><h2>Add a destination</h2></div>
-        {suggested.map((s) => <div className="pend" key={s.address}><span>{s.name} <Addr a={s.address} /></span><span>{s.apy ? <span className="green">{nf(s.apy)}% APY </span> : null}<button className="sbtn" onClick={() => addRow(s.address, s.name)}>Add</button></span></div>)}
-        <div className="open-by"><input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder={`Any ${v.asset.symbol} vault 0x…`} aria-label="Destination address" spellCheck={false} /><button className="sbtn" disabled={!isAddress(addr.trim())} onClick={() => addRow(addr.trim())}>Add</button></div>{msg && <p className="note note-warn" style={{ margin: "0 16px 14px" }}>{msg}</p>}
+      <div className="card">
+        <div className="mhead"><div><h2>Add a destination</h2><p>{v.asset.symbol} vaults listed by Morpho on Monad.</p></div><TokenIcon t={MORPHO} z={32} /></div>
+        <div className="tbar"><SearchBox value={find} onChange={setFind} placeholder="Search name or address" label="Search Morpho vaults" /></div>
+        {offered.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Vault</th><th>APY, last 7 days</th><th>Deposits</th><th>Can be withdrawn now</th><th></th></tr></thead><tbody>
+          {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={MORPHO} z={24} /><span>{m.name} <Addr a={m.address} /></span></span></td><td data-l="APY, last 7 days">{m.apy === null ? "—" : <span className="green">{nf(m.apy * 100)}%</span>}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a" title="This vault only accepts approved wallets">Approval needed</span> : <button className="sbtn p" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
+        </tbody></table></div> : <Empty><b>{morpho.isPending ? "Loading Morpho vaults…" : morpho.error ? "Morpho did not answer. Reload to try again." : find ? "No match." : `No more ${v.asset.symbol} vaults listed by Morpho on Monad.`}</b></Empty>}
+        <p className="note" style={{ margin: "12px 16px 14px" }}>Adding a destination takes all routed {v.asset.symbol} out and puts it back in, so it fails if a current destination cannot pay out in full.</p>
       </div></div>
   );
 }
@@ -230,7 +249,8 @@ export function Settings({ v }: { v: Vault }) {
       <One v={v} title="Early exit fees" now={v.earlyExitTo === zeroAddress ? "Not set" : "Set"} fields={[{ k: "a", label: "Paid to", init: to(v.earlyExitTo), check: isA }]} make={(f) => changeCall(v, "controller", "setEarlyExitFeeVault", [f.a.trim()], "Early exit fee receiver")} />
       <One v={v} title="Deposit cap" now={cap(v.depositCap, v)} fields={[{ k: "n", label: "Most the vault accepts", unit: s, init: v.depositCap < maxUint256 / BigInt(2) ? formatUnits(v.depositCap, d) : "", check: isN }]} make={(f) => changeCall(v, "vault", "setDepositCap", [amount(f.n, d)], `Deposit cap ${f.n} ${s}`)} />
       <One v={v} title="Soft liquidation delay" now={v.softLiqDelay ? span(v.softLiqDelay) : "Not set"} fields={[{ k: "m", label: "Delay", unit: "minutes", init: String(v.softLiqDelay / 60 || 60), check: (x) => num(x) > 0 }]} make={(f) => changeCall(v, "controller", "setSoftLiqDelay", [BigInt(Math.round(num(f.m) * 60))], `Soft liquidation delay ${f.m} minutes`)} />
-      <div className="card"><div className="mhead"><h2>Pause</h2></div>{pause("vault", v.paused, "Vault", "Stops deposits and withdrawals")}{pause("controller", v.controllerPaused, "Controller", "Stops borrowing and repaying")}</div>
+      <FeedCard v={v} /><RewardTokens v={v} />
+      <div className="card"><div className="mhead"><h2>Pause</h2></div>{pause("vault", v.paused, "Vault", "Stops deposits and withdrawals")}{pause("controller", v.controllerPaused, "Controller", "Stops borrowing, repaying and liquidations")}</div>
       <Owner v={v} />
     </div>
   );
@@ -271,28 +291,38 @@ export function Timelocks({ v }: { v: Vault }) {
   const { address } = useAccount();
   const { data: me } = useMe(v);
   const p = usePending(v);
-  const [edit, setEdit] = useState<{ i: number; h: string }>();
+  const [edit, setEdit] = useState<{ i: number; h: string; w: string }>();
   const admin = Boolean(address && (isAddressEqual(address, v.owner) || me?.isManager));
   const low = LOCKS.filter((l) => l.suggested > (v.delays[`${l.which}:${l.fn}`] ?? 0) && l.suggested <= v.maxDelay);
   const setDelay = (l: (typeof LOCKS)[number], sec: number): Call => {
     const up = sec > (v.delays[`${l.which}:${l.fn}`] ?? 0);
     return changeCall(v, l.which, up ? "increaseTimelock" : "decreaseTimelock", [selectorOf(l.which, l.fn), BigInt(sec)], `${l.label}: ${span(sec)}`);
   };
+  const save = (l: (typeof LOCKS)[number]) => {
+    const k = `${l.which}:${l.fn}`, h = Math.round(num(edit!.h) * 3600), w = Math.round(num(edit!.w || "0") * 3600), calls: Call[] = [];
+    // Window first: raising the delay of the window setting itself would hold it up.
+    if (w !== (v.windows[k] ?? 0)) calls.push(changeCall(v, l.which, "setTimelockWindow", [selectorOf(l.which, l.fn), BigInt(w)], `${l.label}: ${w ? `execute within ${span(w)}` : "never expires"}`));
+    if (h !== (v.delays[k] ?? 0)) calls.push(setDelay(l, h));
+    add(calls); setEdit(undefined);
+  };
+  const okEdit = (cur: number, win: number) => { const h = Math.round(num(edit!.h) * 3600), w = Math.round(num(edit!.w || "0") * 3600); return h >= 0 && h <= v.maxDelay && w >= 0 && (h !== cur || w !== win); };
+  const ready = (p.data?.items ?? []).filter((x) => now >= x.at && !(x.ends > 0 && now > x.ends) && address && isAddressEqual(address, x.by));
+  const exec = (x: (typeof ready)[number], own: boolean): Call => ({ to: x.which === "vault" ? v.address : v.controller, data: x.data, label: `Execute: ${describeCall(x.which, x.data, v).title}`, note: own ? undefined : "Must be sent by the address that submitted it", which: x.which });
   return (
     <div className="mgap">
       <div className="card">
-        <div className="mhead"><h2>Pending changes</h2></div>
+        <div className="mhead"><h2>Pending changes</h2>{ready.length > 1 && <button className="btn" onClick={() => add(ready.map((x) => exec(x, true)))}>Execute all {ready.length} ready</button>}</div>
         {p.data?.items.map((x) => {
           const d = describeCall(x.which, x.data, v), to = x.which === "vault" ? v.address : v.controller, ready = now >= x.at, gone = x.ends > 0 && now > x.ends, own = Boolean(address && isAddressEqual(address, x.by));
-          return <div className="pend" key={x.which + x.data + x.by}><span><b style={{ fontWeight: 500 }}>{d.title}</b> <span className="mute">{d.detail}</span><br /><small className="mute">Submitted by <Addr a={x.by} />{gone ? "Expired" : ready ? (x.ends ? `Execute within ${span(x.ends - now)}` : "Ready") : `Ready in ${span(x.at - now)}`}</small></span><span className="tl-buttons" style={{ margin: 0 }}><span className={`tag ${gone ? "r" : ready ? "g" : "a"}`}>{gone ? "Expired" : ready ? "Ready" : "Waiting"}</span><button className="sbtn p" disabled={!ready || gone} title={own ? "" : "Must be sent by the address that submitted it"} onClick={() => add({ to, data: x.data, label: `Execute: ${d.title}`, note: own ? undefined : "Must be sent by the address that submitted it", which: x.which })}>Execute</button><button className="sbtn r" disabled={!own && !admin} onClick={() => add({ to, data: own ? encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data] }) : encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data, x.by] }), label: `Revoke: ${d.title}`, which: x.which })}>Revoke</button></span></div>;
+          return <div className="pend" key={x.which + x.data + x.by}><span><b style={{ fontWeight: 500 }}>{d.title}</b> <span className="mute">{d.detail}</span><br /><small className="mute">Submitted by <Addr a={x.by} />{gone ? "Expired" : ready ? (x.ends ? `Execute within ${span(x.ends - now)}` : "Ready") : `Ready in ${span(x.at - now)}`}</small></span><span className="tl-buttons" style={{ margin: 0 }}><span className={`tag ${gone ? "r" : ready ? "g" : "a"}`}>{gone ? "Expired" : ready ? "Ready" : "Waiting"}</span><button className="sbtn p" disabled={!ready || gone} title={own ? "" : "Must be sent by the address that submitted it"} onClick={() => add(exec(x, own))}>Execute</button><button className="sbtn r" disabled={!own && !admin} onClick={() => add({ to, data: own ? encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data] }) : encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data, x.by] }), label: `Revoke: ${d.title}`, which: x.which })}>Revoke</button></span></div>;
         })}
         {!p.data?.items.length && <Empty><b>{p.isPending ? "Loading…" : "Nothing is waiting."}</b></Empty>}
         {p.data && !p.data.indexed && <p className="note note-warn" style={{ margin: "0 16px 14px" }}>Spine&apos;s indexer did not answer. Only changes submitted from this browser are shown.</p>}
       </div>
       <div className="card">
         <div className="mhead"><div><h2>Delays</h2><p>Raise these last, after setup is finished.</p></div><button className="btn btn-primary" disabled={!low.length} onClick={() => add(low.map((l) => setDelay(l, l.suggested)))}>Use suggested delays</button></div>
-        <div className="scroll"><table className="tb stack la"><thead><tr><th>Setting</th><th>Contract</th><th>Delay now</th><th>Suggested</th><th></th></tr></thead><tbody>
-          {LOCKS.map((l, i) => { const cur = v.delays[`${l.which}:${l.fn}`] ?? 0, win = v.windows[`${l.which}:${l.fn}`] ?? 0; return <tr key={l.which + l.fn}><td>{l.label}</td><td data-l="Contract">{l.which === "vault" ? "Vault" : "Controller"}</td><td data-l="Delay now">{span(cur)}{win > 0 && <small className="mute"> · {span(win)} to execute</small>}</td><td data-l="Suggested" className="mute">{span(l.suggested)}</td><td>{l.fn === "increaseTimelock" ? null : edit?.i === i ? <><input aria-label="Hours" placeholder="hours" value={edit.h} onChange={(e) => setEdit({ i, h: e.target.value })} /> <button className="sbtn p" disabled={!(num(edit.h) >= 0) || Math.round(num(edit.h) * 3600) === cur || num(edit.h) * 3600 > v.maxDelay} onClick={() => { add(setDelay(l, Math.round(num(edit.h) * 3600))); setEdit(undefined); }}>Add</button></> : <button className="sbtn" onClick={() => setEdit({ i, h: String(cur / 3600) })}>Edit</button>}</td></tr>; })}
+        <div className="scroll"><table className="tb stack la"><thead><tr><th>Setting</th><th>Contract</th><th>Delay now</th><th>Time to execute</th><th>Suggested delay</th><th></th></tr></thead><tbody>
+          {LOCKS.map((l, i) => { const cur = v.delays[`${l.which}:${l.fn}`] ?? 0, win = v.windows[`${l.which}:${l.fn}`] ?? 0; return <tr key={l.which + l.fn}><td>{l.label}</td><td data-l="Contract">{l.which === "vault" ? "Vault" : "Controller"}</td><td data-l="Delay now">{edit?.i === i ? <input aria-label="Delay in hours" placeholder="hours" value={edit.h} onChange={(e) => setEdit({ ...edit, h: e.target.value })} /> : span(cur)}</td><td data-l="Time to execute">{edit?.i === i ? <input aria-label="Time to execute in hours" placeholder="hours, 0 = no limit" value={edit.w} onChange={(e) => setEdit({ ...edit, w: e.target.value })} /> : win ? span(win) : "No limit"}</td><td data-l="Suggested delay" className="mute">{span(l.suggested)}</td><td>{l.fn === "increaseTimelock" ? null : edit?.i === i ? <><small className="mute">hours </small><button className="sbtn p" disabled={!okEdit(cur, win)} onClick={() => save(l)}>Add</button> <button className="sbtn" onClick={() => setEdit(undefined)}>Cancel</button></> : <button className="sbtn" onClick={() => setEdit({ i, h: String(cur / 3600), w: String(win / 3600) })}>Edit</button>}</td></tr>; })}
         </tbody></table></div>
       </div>
     </div>

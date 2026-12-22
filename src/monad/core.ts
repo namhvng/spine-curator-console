@@ -17,6 +17,7 @@ export const A = {
   ausdFeed: "0xE20751C7B5867bCBef815ffc1b284c3f412a9e13",
   strusd: "0x683fb58ee77172626D5B49087DdAc71eF7825d20",
   strusdFeed: "0xb81131B6368b3F0a83af09dB4E39Ac23DA96C2Db",
+  wmon: "0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A",
   sharpbyteTori: "0x790e4f829fe865d432c4Ea83B8B15F8871415B6c",
 } as const satisfies Record<string, Address>;
 
@@ -29,6 +30,11 @@ export const ASSETS: { address: Address; symbol: string; displayName: string; la
   { address: "0x754704Bc059F8C67012fEd69BC8A327a5aafb603", symbol: "USDC", displayName: "USDC", label: "USDC", decimals: 6, iconUrl: "/logos/usdc.png", feed: "0xf5F15f188AbCB0d165D1Edb7f37F7d6fA2fCebec" },
   { address: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242", symbol: "WETH", displayName: "Wrapped Ether", label: "ETH", decimals: 18, iconUrl: "/logos/weth.png", feed: "0x1B1414782B859871781bA3E4B0979b9ca57A0A04" },
 ];
+
+/** SharpByte's owner and curator addresses on its own Morpho vaults on Monad. A Spine vault owned by one of them shows as SharpByte's. */
+const SHARPBYTE = ["0x07A1eC352EF67BB5b8b75A7fF9540b27f9a53d71", "0x73fceD2CB2432ff354ab29E9dDc1FbDB203D8fDA"].map((a) => a.toLowerCase());
+const curatorOf = (listed: { name: string; logoUrl?: string } | undefined, owner?: string) =>
+  /sharpbyte/i.test(listed?.name ?? "") || (!listed && SHARPBYTE.includes(owner?.toLowerCase() ?? "")) ? { name: "SharpByte", logoUrl: "/logos/sharpbyte.png" } : listed;
 
 /** Fixed by the Spine app when it creates a vault: how old the deposit asset's price may be. */
 export const DEBT_FEED_HEARTBEAT = 90_000;
@@ -48,6 +54,7 @@ const timelockAbi = [
   "function expiresAt(bytes32 key) view returns (uint256)",
   "function increaseTimelock(bytes4 selector, uint256 newDuration)",
   "function decreaseTimelock(bytes4 selector, uint256 newDuration)",
+  "function setTimelockWindow(bytes4 selector, uint256 newWindow)",
   "function maxDelay() view returns (uint256)",
   "function managerController() view returns (address)",
   "function owner() view returns (address)",
@@ -104,7 +111,6 @@ export const vaultAbi = parseAbi([
   "function setSubVaultWeight(address vaultAddress, uint64 newWeight)",
   "function setSubVaultStatus(address vaultAddress, bool isActive)",
   "function withdrawRewardTokens(address rewardToken, uint256 amount, address to)",
-  "function setTimelockWindow(bytes4 selector, uint256 newWindow)",
   "error AssetMismatch(address expected, address actual)",
   "error CannotRemoveInactiveSubVault(address vault)",
   "error CannotWithdrawSubVaultAsset(address rewardToken)",
@@ -151,7 +157,15 @@ export const controllerAbi = parseAbi([
   "function setDebtTokenPriceFeed((address priceFeed, uint32 heartbeat) priceData)",
   "function setSoftLiqDelay(uint256 newDelay)",
   "function setEarlyExitFeeVault(address vault)",
-  "function setTimelockWindow(bytes4 selector, uint256 newWindow)",
+  "function healthFactor(address borrower, address collateralToken) view returns (uint256)",
+  "function getSoftLiqOrdSlots(address borrower, address col) view returns (bytes32[] current, bytes32[] next, uint256 nextActivatesAt)",
+  "function liquidate(address borrower, address collateralToken, uint32 maturity, uint16 interestRate, uint256 maxAmountIn) returns (uint256 tokenAmountIn)",
+  "function softLiquidate(address borrower, address collateralToken, uint256 maxAmountIn) returns (uint256 tokenAmountIn)",
+  "error AlreadyHardLiquidatable()",
+  "error HealthFactorAboveLiquidationThreshold()",
+  "error NoPositionFoundToLiquidate()",
+  "error NoSoftLiquidationOrderSet()",
+  "error PositionNotExpired()",
   "error AmountMustBeGreaterThanZero()",
   "error BorrowConfigExists()",
   "error BorrowConfigNotFound()",
@@ -188,7 +202,15 @@ export const feedAbi = parseAbi([
   "function description() view returns (string)",
   "function latestRoundData() view returns (uint80, int256 answer, uint256, uint256 updatedAt, uint80)",
 ]);
-const managerAbi = parseAbi(["function isManager(address account) view returns (bool)"]);
+export const managerAbi = parseAbi(["function isManager(address account) view returns (bool)", "function owner() view returns (address)"]);
+export const gateAbi = parseAbi(["function canReceiveShares(address) view returns (bool)", "function canSendAssets(address) view returns (bool)", "function canSendShares(address) view returns (bool)", "function canReceiveAssets(address) view returns (bool)"]);
+export type MorphoVault = { address: Address; name: string; symbol: string; total: string; withdrawable: string; apy: number | null };
+const safeAbi = parseAbi(["function getThreshold() view returns (uint256)", "function getOwners() view returns (address[])"]);
+/** "3 of 5" when the address is a Safe. */
+export async function readSafes(client: PublicClient, addrs: Address[]): Promise<Record<string, string>> {
+  const r = await many(client, addrs.flatMap((address) => ["getThreshold", "getOwners"].map((functionName) => ({ address, abi: safeAbi, functionName }))));
+  return Object.fromEntries(addrs.flatMap((a, i) => (r[i * 2] && r[i * 2 + 1]?.length ? [[a.toLowerCase(), `${r[i * 2]} of ${r[i * 2 + 1].length}`]] : [])));
+}
 
 // ---- types ----
 export type Token = { address: Address; symbol: string; name: string; decimals: number; icon?: string };
@@ -267,6 +289,8 @@ export const LOCKS: { which: Which; fn: string; label: string; group: LockGroup;
   { which: "controller", fn: "transferOwnership", label: "Controller ownership", group: "Governance", suggested: 604800 },
   { which: "vault", fn: "increaseTimelock", label: "Raise a delay (vault)", group: "Governance", suggested: 0 },
   { which: "controller", fn: "increaseTimelock", label: "Raise a delay (controller)", group: "Governance", suggested: 0 },
+  { which: "vault", fn: "setTimelockWindow", label: "Execution window (vault)", group: "Governance", suggested: 0 },
+  { which: "controller", fn: "setTimelockWindow", label: "Execution window (controller)", group: "Governance", suggested: 0 },
 ];
 export const abiOf = (w: Which): Abi => (w === "vault" ? vaultAbi : controllerAbi) as Abi;
 export const selectorOf = (w: Which, fn: string): Hex => {
@@ -304,7 +328,9 @@ export function describeCall(which: Which, data: Hex, v?: Vault): { fn: string; 
     const amt = (x: unknown) => (v ? `${units(x as bigint, v.asset.decimals).toLocaleString("en-US")} ${v.asset.symbol}` : String(x));
     const a = d.args as unknown as Record<string, unknown>[] & unknown[];
     let detail = "";
-    if (/Timelock$/.test(d.functionName)) detail = `${sel(a[0])} → ${span(Number(a[1]))}`;
+    if (d.functionName === "setTimelockWindow") detail = `${sel(a[0])} → ${Number(a[1]) ? span(Number(a[1])) : "never expires"}`;
+    else if (d.functionName === "setDebtTokenPriceFeed") detail = `${short(String(a[0].priceFeed))}, price at most ${span(Number(a[0].heartbeat))} old`;
+    else if (/Timelock$/.test(d.functionName)) detail = `${sel(a[0])} → ${span(Number(a[1]))}`;
     else if (/Fee$/.test(d.functionName)) detail = `${Number(a[0].feeBps) / 100}% to ${short(a[0].vault as string)}`;
     else if (d.functionName === "setDepositCap") detail = amt(a[0]);
     else if (d.functionName === "setBorrowConfig") detail = `${Number(a[0].interestRate) / 100}% offer, limit ${amt(a[0].borrowLimit)}`;
@@ -325,8 +351,8 @@ export const units = (x: bigint, d: number) => Number(x) / 10 ** d;
 export const short = (a?: string) => (a && a.startsWith("0x") && a.length === 42 ? `${a.slice(0, 6)}…${a.slice(-4)}` : (a ?? "—"));
 export const span = (s: number): string => {
   if (!s) return "No delay";
-  const f = (n: number, u: string) => `${+n.toFixed(1)} ${u}${n === 1 ? "" : "s"}`;
-  return s >= 86400 ? f(s / 86400, "day") : s >= 3600 ? f(s / 3600, "hour") : s >= 60 ? f(s / 60, "minute") : f(s, "second");
+  const f = (n: number, u: string) => `${+n.toFixed(1)} ${u}${+n.toFixed(1) === 1 ? "" : "s"}`;
+  return s >= 86400 && (s % 86400 === 0 || s >= 172800) ? f(s / 86400, "day") : s >= 3600 ? f(s / 3600, "hour") : s >= 60 ? f(s / 60, "minute") : f(s, "second");
 };
 const left = (maturity: number, now: number) => BigInt(Math.max(0, maturity - now));
 /** Owed at maturity for `principal` borrowed now, rounded up. */
@@ -451,8 +477,8 @@ export async function readVault(client: PublicClient, address: Address, backend:
   const fee = (f: any) => ({ bps: Number(f?.[0] ?? 0), to: (f?.[1] ?? zeroAddress) as Address });
   const ta = (totalAssets ?? Z) as bigint, td = (totalDebt ?? Z) as bigint;
   return {
-    address, controller, name, symbol, decimals: Number(decimals), asset: tokens[asset.toLowerCase()], curator: b?.curator, listed: Boolean(b && b.listed !== false),
-    owner, controllerOwner: cOwner, ownerIsContract: Boolean(code && code !== "0x"), managers,
+    address, controller, name, symbol, decimals: Number(decimals), asset: tokens[asset.toLowerCase()], curator: curatorOf(b?.curator, owner), listed: Boolean(b && b.listed !== false),
+    owner, controllerOwner: cOwner, ownerIsContract: Boolean(code && code !== "0x" && !code.startsWith("0xef0100")), managers,
     totalAssets: ta, totalSupply: totalSupply ?? Z, sharePrice: units(perShare ?? Z, tokens[asset.toLowerCase()].decimals), totalDebt: td, available: ta > td ? ta - td : Z,
     depositCap: depositCap ?? Z, maxDeposit: maxDeposit ?? Z, perfFee: fee(perfFee), mgtFee: fee(mgtFee), ctrlMgtFee: fee(cMgt), earlyExitTo: exitTo ?? zeroAddress,
     softLiqDelay: Number(softDelay ?? Z), maxDelay: Number(maxDelay ?? Z), paused: Boolean(paused), controllerPaused: Boolean(cPaused),

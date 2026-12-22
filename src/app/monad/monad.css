@@ -27,3 +27,4 @@ main:has(.mtray){padding-bottom:440px!important}
 .monad .subtabs{padding:0;margin:0 0 16px}.monad .subtabs a{flex:none;padding:12px 2px;font-size:14px;color:var(--mute);border-bottom:2px solid transparent}.monad .subtabs a.on{color:var(--ink);font-weight:500;border-bottom-color:var(--vl)}
 .monad .pills a,.monad .tabs button{flex:none}
 @media(max-width:600px){.monad .pills{order:3;width:100%}}
+.monad .liq{border-bottom:1px solid var(--line,rgba(128,128,128,.25))}

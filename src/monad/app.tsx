@@ -5,34 +5,58 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Address, Hex, PublicClient } from "viem";
 import { BaseError, decodeErrorResult, isAddress, isAddressEqual } from "viem";
+import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
+import { WagmiProvider as PrivyWagmiProvider, createConfig as createPrivyConfig } from "@privy-io/wagmi";
 import { WagmiProvider, createConfig, createStorage, http, useAccount, useConnect, useDisconnect, usePublicClient, useSwitchChain, useWalletClient } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { useWalletActions, WalletActionsContext } from "@/lib/wallet";
 import { SpineMark } from "@/components/spine/Header";
 import { ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which } from "./core";
 
-// ---- wallet connection: its own wagmi setup, so the RISE site's login is left alone ----
-const config = createConfig({
-  chains: [chain],
-  connectors: [injected({ shimDisconnect: true })],
-  transports: { [chain.id]: http(MONAD_RPC, { batch: { batchSize: 20 }, retryCount: 4, retryDelay: 400 }) },
-  storage: createStorage({ key: "spine-monad", storage: typeof window === "undefined" ? undefined : window.localStorage }),
-  ssr: true,
-});
+// ---- wallet connection: Privy on Monad, separate from the RISE site's setup. Without a Privy app id it uses the browser wallet. ----
+const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
+const transports = { [chain.id]: http(MONAD_RPC, { batch: { batchSize: 20 }, retryCount: 4, retryDelay: 400 }) };
+const storage = createStorage({ key: "spine-monad", storage: typeof window === "undefined" ? undefined : window.localStorage });
+const config = createConfig({ chains: [chain], connectors: [injected({ shimDisconnect: true })], transports, storage, ssr: true });
+const privyConfig = createPrivyConfig({ chains: [chain], transports, storage, ssr: true });
+
+function InjectedActions({ children }: { children: ReactNode }) {
+  const { connect, connectors, isPending } = useConnect();
+  const { disconnect } = useDisconnect();
+  return <WalletActionsContext.Provider value={{ connect: () => connect({ connector: connectors[connectors.length - 1], chainId: chain.id }), disconnect: () => disconnect(), connecting: isPending, provider: "injected" }}>{children}</WalletActionsContext.Provider>;
+}
+function PrivyActions({ children }: { children: ReactNode }) {
+  const { ready, authenticated, login, logout, connectWallet } = usePrivy();
+  // Signed in but without a wallet: open the wallet picker instead.
+  return <WalletActionsContext.Provider value={{ connect: () => (authenticated ? connectWallet() : login()), disconnect: () => logout(), connecting: !ready, provider: "privy" }}>{children}</WalletActionsContext.Provider>;
+}
 
 export function MonadApp({ children }: { children: ReactNode }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1, staleTime: 15_000 } } }));
+  const body = (
+    <div className="monad">
+      <MonadHeader />
+      {children}
+      <Tray />
+    </div>
+  );
+  if (!PRIVY_APP_ID) return <WagmiProvider config={config}><QueryClientProvider client={qc}><InjectedActions>{body}</InjectedActions></QueryClientProvider></WagmiProvider>;
   return (
-    <WagmiProvider config={config}>
-      <QueryClientProvider client={qc}>
-        <div className="monad">
-          <MonadHeader />
-          {children}
-          <Tray />
-        </div>
-      </QueryClientProvider>
-    </WagmiProvider>
+    <PrivyProvider
+      appId={PRIVY_APP_ID}
+      clientId={process.env.NEXT_PUBLIC_PRIVY_CLIENT_ID || undefined}
+      config={{
+        appearance: { theme: "light", accentColor: "#6e56cf", walletChainType: "ethereum-only", landingHeader: "Connect to Spine Monad" },
+        loginMethods: ["wallet", "email", "google"],
+        embeddedWallets: { ethereum: { createOnLogin: "users-without-wallets" } },
+        defaultChain: chain,
+        supportedChains: [chain],
+      }}
+    >
+      <QueryClientProvider client={qc}><PrivyWagmiProvider config={privyConfig}><PrivyActions>{body}</PrivyActions></PrivyWagmiProvider></QueryClientProvider>
+    </PrivyProvider>
   );
 }
 
@@ -62,8 +86,9 @@ function MonadHeader() {
     return () => document.removeEventListener("click", h);
   }, []);
   const { address, isConnected, chainId } = useAccount();
-  const { connect, connectors, isPending } = useConnect();
-  const { disconnect } = useDisconnect();
+  const { connect, connectors } = useConnect();
+  const w = useWalletActions();
+  const isPending = w.connecting;
   const { switchChain } = useSwitchChain();
   const wallets = connectors.length > 1 ? connectors.filter((c) => c.id !== "injected") : connectors;
   const flip = () => {
@@ -89,8 +114,8 @@ function MonadHeader() {
         {mounted && isConnected && chainId !== chain.id ? (
           <button className="acctBtn" onClick={() => switchChain({ chainId: chain.id })}>Switch to Monad</button>
         ) : (
-          <button className="acctBtn" disabled={isPending} onClick={() => (mounted && !isConnected && wallets.length === 1 ? connect({ connector: wallets[0], chainId: chain.id }) : setOpen((o) => !o))}>
-            <MonadMark />{mounted && isConnected ? short(address) : isPending ? "Connecting…" : "Connect wallet"}
+          <button className="acctBtn" disabled={mounted && isPending} onClick={() => (mounted && !isConnected && (w.provider === "privy" || wallets.length === 1) ? w.connect() : setOpen((o) => !o))}>
+            <MonadMark />{mounted && isConnected ? short(address) : mounted && isPending && w.provider === "injected" ? "Connecting…" : "Connect wallet"}
           </button>
         )}
         {open && (
@@ -98,7 +123,7 @@ function MonadHeader() {
             {isConnected ? (
               <>
                 <button className="a" onClick={() => navigator.clipboard.writeText(address ?? "")}><span>Copy address</span><span className="mute">{short(address)}</span></button>
-                <button className="a" onClick={() => { disconnect(); setOpen(false); }}><span>Disconnect</span></button>
+                <button className="a" onClick={() => { w.disconnect(); setOpen(false); }}><span>Disconnect</span></button>
               </>
             ) : (
               wallets.map((c) => <button key={c.uid} className="a" onClick={() => { connect({ connector: c, chainId: chain.id }); setOpen(false); }}><span>{c.name}</span></button>)
@@ -217,6 +242,14 @@ const PLAIN: Record<string, string> = {
   InvalidLTV: "The LTV levels are not valid. Use max below soft below liquidation",
   InvalidEarlyExitPenalty: "The early exit penalty must be lower than the rate",
   CannotRemoveConfigWithActiveBorrows: "There are still loans on this offer. Set its limit to zero instead",
+  NoSoftLiquidationOrderSet: "This borrower has not set a soft liquidation order, so only a full liquidation is possible",
+  AlreadyHardLiquidatable: "This loan is past its liquidation LTV. Use full liquidation",
+  HealthFactorAboveLiquidationThreshold: "This loan is not past the LTV limit",
+  PositionNotExpired: "The grace period has not ended yet",
+  NoPositionFoundToLiquidate: "This loan is already closed",
+  InvalidLiquidationFee: "The liquidation penalty must be above 0",
+  CannotWithdrawUnderlyingAsset: "The deposit asset cannot be taken out this way",
+  CannotWithdrawSubVaultAsset: "Shares of a routing destination cannot be taken out this way",
   EnforcedPause: "This contract is paused",
   AssetMismatch: "That vault uses a different asset",
   ERC4626ExceededMaxDeposit: "Over the vault's deposit cap",
@@ -297,11 +330,11 @@ export function Steps({ r }: { r: ReturnType<typeof useRun> }) {
 }
 export function useGate() {
   const { isConnected, chainId } = useAccount();
-  const { connect, connectors } = useConnect();
+  const w = useWalletActions();
   const { switchChain } = useSwitchChain();
   const [m, setM] = useState(false);
   useEffect(() => setM(true), []);
-  if (!m || !isConnected) return { ready: false, label: "Connect wallet", act: () => connect({ connector: connectors[connectors.length - 1], chainId: chain.id }) };
+  if (!m || !isConnected) return { ready: false, label: "Connect wallet", act: w.connect };
   if (chainId !== chain.id) return { ready: false, label: "Switch to Monad", act: () => switchChain({ chainId: chain.id }) };
   return { ready: true, label: "", act: () => {} };
 }
