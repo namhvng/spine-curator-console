@@ -31,10 +31,11 @@ export const ASSETS: { address: Address; symbol: string; displayName: string; la
   { address: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242", symbol: "WETH", displayName: "Wrapped Ether", label: "ETH", decimals: 18, iconUrl: "/logos/weth.png", feed: "0x1B1414782B859871781bA3E4B0979b9ca57A0A04" },
 ];
 
-/** SharpByte's owner and curator addresses on its own Morpho vaults on Monad. A Spine vault owned by one of them shows as SharpByte's. */
+/** SharpByte's owner and curator addresses on its own Morpho vaults on Monad. A Spine vault owned by one of them shows as SharpByte's, and so do the vaults launched for them below. */
 const SHARPBYTE = ["0x07A1eC352EF67BB5b8b75A7fF9540b27f9a53d71", "0x73fceD2CB2432ff354ab29E9dDc1FbDB203D8fDA"].map((a) => a.toLowerCase());
-const curatorOf = (listed: { name: string; logoUrl?: string } | undefined, owner?: string) =>
-  /sharpbyte/i.test(listed?.name ?? "") || (!listed && SHARPBYTE.includes(owner?.toLowerCase() ?? "")) ? { name: "SharpByte", logoUrl: "/logos/sharpbyte.png" } : listed;
+const SHARPBYTE_VAULTS = ["0xCaEDa662C6180f6242191E911904a786d177372B"].map((a) => a.toLowerCase());
+const curatorOf = (vault: string, listed: { name: string; logoUrl?: string } | undefined, owner?: string) =>
+  /sharpbyte/i.test(listed?.name ?? "") || (!listed && (SHARPBYTE_VAULTS.includes(vault.toLowerCase()) || SHARPBYTE.includes(owner?.toLowerCase() ?? ""))) ? { name: "SharpByte", logoUrl: "/logos/sharpbyte.png" } : listed;
 
 /** Fixed by the Spine app when it creates a vault: how old the deposit asset's price may be. */
 export const DEBT_FEED_HEARTBEAT = 90_000;
@@ -477,7 +478,7 @@ export async function readVault(client: PublicClient, address: Address, backend:
   const fee = (f: any) => ({ bps: Number(f?.[0] ?? 0), to: (f?.[1] ?? zeroAddress) as Address });
   const ta = (totalAssets ?? Z) as bigint, td = (totalDebt ?? Z) as bigint;
   return {
-    address, controller, name, symbol, decimals: Number(decimals), asset: tokens[asset.toLowerCase()], curator: curatorOf(b?.curator, owner), listed: Boolean(b && b.listed !== false),
+    address, controller, name, symbol, decimals: Number(decimals), asset: tokens[asset.toLowerCase()], curator: curatorOf(address, b?.curator, owner), listed: Boolean(b && b.listed !== false),
     owner, controllerOwner: cOwner, ownerIsContract: Boolean(code && code !== "0x" && !code.startsWith("0xef0100")), managers,
     totalAssets: ta, totalSupply: totalSupply ?? Z, sharePrice: units(perShare ?? Z, tokens[asset.toLowerCase()].decimals), totalDebt: td, available: ta > td ? ta - td : Z,
     depositCap: depositCap ?? Z, maxDeposit: maxDeposit ?? Z, perfFee: fee(perfFee), mgtFee: fee(mgtFee), ctrlMgtFee: fee(cMgt), earlyExitTo: exitTo ?? zeroAddress,
