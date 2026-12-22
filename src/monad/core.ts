@@ -195,7 +195,7 @@ export const controllerAbi = parseAbi([
 export const factoryAbi = parseAbi([
   "function createSpineVault(address owner, address asset, string name, string symbol, (address priceFeed, uint32 heartbeat) debtTokenPriceFeed, uint256 maxDelay) returns (address)",
   "function managerController() view returns (address)",
-  "event SpineVaultCreated(address spineVaultAddress)",
+  "event SpineVaultCreated(address indexed spineVaultAddress)",
 ]);
 export const feedAbi = parseAbi([
   "function decimals() view returns (uint8)",
