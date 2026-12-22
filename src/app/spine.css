@@ -19,7 +19,8 @@ button{cursor:pointer}button:disabled{cursor:not-allowed}
 .pills{display:flex;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:99px;box-shadow:var(--shadow);overflow-x:auto}
 .pills a{padding:6px 13px;border-radius:99px;color:var(--mute);white-space:nowrap}
 .pills a:hover{color:var(--ink)}.pills a.on{background:var(--soft);color:var(--ink);font-weight:500}
-.net{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.net{height:36px;padding:0 12px;border-radius:18px;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--ink);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);text-decoration:none;white-space:nowrap}
+.net:hover{background:var(--soft)}
 .acct{position:relative}
 .acctBtn{display:flex;align-items:center;gap:8px;height:36px;padding:0 16px;border:0;border-radius:99px;background:var(--vbg);color:var(--vio);font-weight:500}
 .pop{position:absolute;right:0;top:44px;z-index:20;width:270px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.12);padding:8px}

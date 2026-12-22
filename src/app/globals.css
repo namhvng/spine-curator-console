@@ -108,3 +108,6 @@ textarea.input { height: auto; padding: 8px 10px; font-family: ui-monospace, SFM
 .mkt { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .mkt .dot { margin-right: 0; }
 .nowrap { white-space: nowrap; }
+.roles { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.table tr.sel td { background: none; }
+.table tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--vio); }

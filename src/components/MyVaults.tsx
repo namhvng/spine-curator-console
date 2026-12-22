@@ -25,7 +25,7 @@ export function MyVaults({ account, current, onOpen }: { account?: Address; curr
       {data && rows.length === 0 && <p className="muted">{short(account)} has no role on any of the {data.scanned} Vault V2s on RISE. Paste a vault address below, or create one in Deploy &amp; markets.</p>}
       {rows.length > 0 && (
         <table className="table">
-          <thead><tr><th>Vault</th><th>Total assets</th><th>Your roles</th><th></th></tr></thead>
+          <thead><tr><th>Vault</th><th>Total assets</th><th>Your roles</th><th /></tr></thead>
           <tbody>
             {rows.map((r) => {
               const open = current?.toLowerCase() === r.address.toLowerCase();
@@ -36,8 +36,8 @@ export function MyVaults({ account, current, onOpen }: { account?: Address; curr
                     <div className="muted small">{short(r.address)}{r.listed && " · listed on Earn"}</div>
                   </td>
                   <td>{r.totalAssets !== undefined ? `${fmtAmount(BigInt(r.totalAssets), r.decimals)} ${r.assetSymbol}` : "—"}</td>
-                  <td>{r.roles.map((x) => <Badge key={x} tone="ok">{x}</Badge>)}</td>
-                  <td className="actions">{open ? <span className="muted small">Open now</span> : <Button kind="primary" onClick={() => onOpen(r.address)}>Open</Button>}</td>
+                  <td><span className="roles">{r.roles.map((x) => <Badge key={x} tone="ok">{x}</Badge>)}</span></td>
+                  <td style={{ textAlign: "right" }}>{open ? <span className="tag g">Viewing</span> : <Button kind="primary" onClick={() => onOpen(r.address)}>Open</Button>}</td>
                 </tr>
               );
             })}

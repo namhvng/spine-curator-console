@@ -4,8 +4,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAccount, useSwitchChain } from "wagmi";
 import { useWalletActions } from "@/lib/wallet";
-import { chain } from "@/lib/config";
-import { shortAddr } from "./kit";
+import { chain, EXPLORER } from "@/lib/config";
+import { NetGlyph, shortAddr } from "./kit";
 
 /** Spine's mark, from spine.finance (lightFav.svg). */
 export function SpineMark() {
@@ -45,6 +45,9 @@ export function Header() {
           </Link>
         ))}
       </nav>
+      <a className="net" href={EXPLORER} target="_blank" rel="noreferrer" title="Network: RISE. Opens the RISE explorer">
+        <NetGlyph /> RISE
+      </a>
       <ThemeButton />
       <div className="acct" ref={ref}>
         {!mounted ? (
