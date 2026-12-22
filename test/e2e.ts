@@ -176,7 +176,7 @@ async function main() {
   assert.ok(m.borrowApy > 0 && m.rateAtTargetApr > 0.03 && m.rateAtTargetApr < 0.05, `rates ${m.borrowApy} ${m.rateAtTargetApr}`);
   const kinds = snap.caps.map((c) => c.kind).sort();
   assert.deepEqual(kinds, ["adapter", "collateral", "market"]);
-  assert.equal(snap.caps.find((c) => c.kind === "market")?.label, "WBTC/USDC 77%");
+  assert.ok(snap.caps.find((c) => c.kind === "market")?.label.startsWith("WBTC/USDC 77% (0x"));
   console.log("dashboard ok:", { totalAssets: snap.totalAssets, util: m.utilization.toFixed(3), borrowApy: m.borrowApy.toFixed(4), pending: snap.pending.map((p) => p.name) });
 
   // ---- Sentinel tab: revoke the pending cap, zero the market caps, deallocate what is withdrawable ----

@@ -34,9 +34,12 @@ function hashColor(s: string) {
   for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return `#${(h & 0xffffff).toString(16).padStart(6, "0")}`;
 }
+// Real token logos (public/logos). Bridged tokens (USDC.e, WBTC.e) use the original's mark.
+const LOGOS: Record<string, string> = { USDC: "/logos/usdc.png", WETH: "/logos/weth.png", ETH: "/logos/weth.png", WBTC: "/logos/btc.png", BTC: "/logos/btc.png", CBBTC: "/logos/btc.png" };
 export function Ic({ s, z = 32 }: { s: string; z?: number }) {
-  // bridged tokens (USDC.e, WBTC.e) use the same mark as the original
   const k = s.toUpperCase().replace(/\.E$/, "");
+  // eslint-disable-next-line @next/next/no-img-element
+  if (LOGOS[k]) return <img className="ic" src={LOGOS[k]} alt={s} title={s} width={z} height={z} style={{ width: z, height: z }} />;
   const g = GLYPH[k] ?? (s.replace(/[^A-Za-z0-9]/g, "").slice(0, 2) || "?");
   return (
     <span className="ic" title={s} style={{ width: z, height: z, fontSize: Math.round(z * (g.length > 1 ? 0.36 : 0.46)), background: COLORS[k] ?? hashColor(k) }}>
@@ -62,12 +65,18 @@ export function Tk({ s }: { s: string }) {
 }
 
 export const CURATOR_NAME = process.env.NEXT_PUBLIC_CURATOR_NAME || "DACM";
+const CURATOR_LOGO = CURATOR_NAME.toUpperCase() === "DACM" ? "/logos/dacm.png" : undefined;
 /** The curator's name for vaults Spine lists (NEXT_PUBLIC_VAULTS); otherwise the curator's address. */
 export function CuratorCell({ z = 24, listed = true, curator }: { z?: number; listed?: boolean; curator?: string }) {
   const label = listed ? CURATOR_NAME : shortAddr(curator);
   return (
     <span className="asset" style={{ gap: 8, display: "inline-flex" }}>
-      <span className="ic" style={{ width: z, height: z, fontSize: Math.round(z * 0.46), background: "#1f2937" }}>{listed ? CURATOR_NAME.slice(0, 1) : "?"}</span>
+      {listed && CURATOR_LOGO ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="ic" src={CURATOR_LOGO} alt={CURATOR_NAME} width={z} height={z} style={{ width: z, height: z }} />
+      ) : (
+        <span className="ic" style={{ width: z, height: z, fontSize: Math.round(z * 0.46), background: "#1f2937" }}>{listed ? CURATOR_NAME.slice(0, 1) : "?"}</span>
+      )}
       {label}
     </span>
   );

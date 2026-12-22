@@ -11,12 +11,15 @@ import { useStore } from "@/lib/store";
 import { useSnapshot } from "@/lib/useSnapshot";
 import type { VaultSnapshot } from "@/lib/reader";
 import { Dashboard } from "@/components/Dashboard";
-import { AllocatorPanel, CuratorPanel, OwnerPanel, SentinelPanel } from "@/components/panels";
+import { CuratorPanel, OwnerPanel, SentinelPanel } from "@/components/panels";
+import { AllocatorPanel } from "@/components/Allocator";
+import { TimelocksPanel, pendingCounts } from "@/components/Timelocks";
+import { MyVaults } from "@/components/MyVaults";
 import { DeployPanel } from "@/components/Deploy";
 import { QueuePanel } from "@/components/Queue";
 import { Badge, Button, Input, Note } from "@/components/ui";
 
-const TABS = ["Dashboard", "Curator", "Allocator", "Sentinel", "Owner", "Deploy & markets"] as const;
+const TABS = ["Dashboard", "Timelocks", "Curator", "Allocator", "Sentinel", "Owner", "Deploy & markets"] as const;
 type Tab = (typeof TABS)[number];
 
 function rolesOf(snap: VaultSnapshot | undefined, a?: string) {
@@ -50,6 +53,7 @@ export default function CuratorPage() {
 
   if (!mounted) return null;
   const roles = rolesOf(snap, address);
+  const pc = pendingCounts(snap);
   const needsVault = tab !== "Deploy & markets";
 
   return (
@@ -73,6 +77,7 @@ export default function CuratorPage() {
         {isConnected && <Button kind="ghost" onClick={() => disconnect()}>Disconnect</Button>}
       </div>
       {connectError && <Note tone="danger">{connectError.message}</Note>}
+      <MyVaults account={isConnected ? address : undefined} current={vault} onOpen={setVault} />
       {showSettings && (
         <div className="settings">
           <p className="small">RPC: <code>{DEFAULT_RPC}</code> (set NEXT_PUBLIC_RISE_RPC to change)</p>
@@ -88,18 +93,23 @@ export default function CuratorPage() {
 
       <nav className="tabs console-tabs">
         {TABS.map((t) => (
-          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>
+          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+            {t}
+            {t === "Timelocks" && pc.ready > 0 && <span className="tab-count ok" title="Ready to accept">{pc.ready}</span>}
+            {t === "Timelocks" && pc.waiting > 0 && <span className="tab-count" title="Waiting for timelock">{pc.waiting}</span>}
+          </button>
         ))}
       </nav>
 
       <div className="layout">
         <div className="console-main">
-          {needsVault && !vault && <Note>Open a vault above, or create one in Deploy &amp; markets.</Note>}
+          {needsVault && !vault && <Note>Pick one of your vaults above, paste a vault address, or create one in Deploy &amp; markets.</Note>}
           {needsVault && vault && isLoading && <p className="muted">{progress || "Loading vault…"}</p>}
           {needsVault && error && <Note tone="danger">{(error as Error).message}</Note>}
           {snap && snap.vault.toLowerCase() !== vault?.toLowerCase() && null}
           {tab === "Dashboard" && snap && <Dashboard snap={snap} />}
-          {tab === "Curator" && snap && <CuratorPanel snap={snap} />}
+          {tab === "Timelocks" && snap && <TimelocksPanel snap={snap} />}
+          {tab === "Curator" && snap && <CuratorPanel snap={snap} goTimelocks={() => setTab("Timelocks")} />}
           {tab === "Allocator" && snap && <AllocatorPanel snap={snap} />}
           {tab === "Sentinel" && snap && <SentinelPanel snap={snap} />}
           {tab === "Owner" && snap && <OwnerPanel snap={snap} />}

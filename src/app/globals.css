@@ -86,3 +86,25 @@ textarea.input { height: auto; padding: 8px 10px; font-family: ui-monospace, SFM
 .steps li.now { color: var(--ink); }
 .open-by { display: flex; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
 .open-by input { flex: 1; min-width: 260px; height: 36px; border: 1px solid var(--line2); border-radius: 8px; padding: 0 10px; background: var(--bg); font-size: 14px; }
+
+/* timelocks, allocator, vault list */
+.stack { display: grid; gap: 16px; }
+.tab-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: light-dark(rgba(171, 100, 0, 0.12), rgba(255, 197, 61, 0.18)); color: var(--amber); }
+.tab-count.ok { background: light-dark(rgba(24, 160, 88, 0.12), rgba(24, 160, 88, 0.22)); color: var(--green); }
+.tl-bar { height: 4px; border-radius: 2px; background: var(--line); margin: 6px 0 4px; overflow: hidden; }
+.tl-bar i { display: block; height: 100%; background: var(--vio); }
+.alloc-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--line); margin: 4px 0 14px; }
+.alloc-bar i { display: block; height: 100%; min-width: 2px; }
+.alloc-bar i.idle, .dot.idle { background: light-dark(#c9c9d1, #55555f); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: middle; }
+.console .table .ics { vertical-align: middle; margin-right: 4px; }
+.arrow { align-self: center; padding-top: 18px; color: var(--mute); font-size: 18px; }
+.link { background: none; border: 0; padding: 0; color: var(--vio); font-size: inherit; cursor: pointer; }
+.table tr.sel td { background: var(--soft); }
+.preview { margin: 8px 0; max-width: 520px; }
+.console .stats small + small, .console .stats b + small { display: block; color: var(--mute); font-size: 12px; margin-top: 2px; }
+.console .stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.console .stats b { font-size: 18px; }
+.mkt { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mkt .dot { margin-right: 0; }
+.nowrap { white-space: nowrap; }

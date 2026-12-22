@@ -75,7 +75,7 @@ export async function getLogsChunked(
 
 /** Finds the block a contract was deployed in by binary search on eth_getCode (needs an archive RPC). */
 export async function findDeployBlock(client: PublicClient, address: Address): Promise<bigint> {
-  const latest = await client.getBlockNumber();
+  const latest = await client.getBlockNumber({ cacheTime: 0 });
   let lo = BigInt(0);
   let hi = latest;
   const code = await client.getCode({ address, blockNumber: hi });
@@ -97,6 +97,22 @@ export type Pending = {
   name: string;
   data: Hex;
   executableAt: bigint;
+  /** when it was submitted, from the Submit log */
+  submittedBlock?: bigint;
+  submittedAt?: number;
+  txHash?: Hex;
+};
+
+export type TimelockEvent = {
+  kind: "Submitted" | "Accepted" | "Declined";
+  scope: "vault" | "adapter";
+  target: Address;
+  name: string;
+  data: Hex;
+  block: bigint;
+  txHash: Hex;
+  ts?: number;
+  executableAt?: bigint;
 };
 
 export type CapRow = { id: Hex; idData: Hex; kind: "adapter" | "collateral" | "market" | "other"; label: string; absoluteCap: bigint; relativeCap: bigint; allocation: bigint; market?: MarketParams };
@@ -143,7 +159,15 @@ export type VaultSnapshot = {
   caps: CapRow[];
   markets: MarketRow[];
   pending: Pending[];
-  publicAllocator: { canPullFromIdle: boolean; penalty: bigint; isAllocator: boolean };
+  timelockHistory: TimelockEvent[];
+  publicAllocator: {
+    canPullFromIdle: boolean;
+    penalty: bigint;
+    isAllocator: boolean;
+    adapterActive: boolean;
+    /** per Morpho market id: the Public Allocator's own cap and whether borrowers may pull from it */
+    markets: Record<string, { cap: bigint; canPull: boolean }>;
+  };
   idle: bigint;
   logsFrom?: bigint;
   logsError?: string;
@@ -223,6 +247,7 @@ export async function readVault(
   const allocatorSet = new Set<string>();
   const sentinelSet = new Set<string>();
   const submitted = new Map<string, Pending>();
+  const history: TimelockEvent[] = [];
   let logsFrom = fromBlock;
   let logsError: string | undefined;
   try {
@@ -231,7 +256,7 @@ export async function readVault(
       onProgress?.("Finding the vault's deployment block");
       logsFrom = await findDeployBlock(client, vault);
     }
-    const latest = await client.getBlockNumber();
+    const latest = await client.getBlockNumber({ cacheTime: 0 });
     onProgress?.("Reading vault history");
     const raw = await getLogsChunked(client, [vault, ...adapterAddrs], logsFrom, latest, (p) => onProgress?.(`Reading vault history ${p}%`));
     const vaultLogs = parseEventLogs({ abi: vaultV2Abi, logs: raw.filter((l: any) => l.address.toLowerCase() === vault.toLowerCase()) }) as any[];
@@ -244,16 +269,26 @@ export async function readVault(
         case "IncreaseAbsoluteCap": case "IncreaseRelativeCap": case "DecreaseAbsoluteCap": case "DecreaseRelativeCap":
           idDatas.set(a.id, a.idData); break;
         case "Allocate": case "Deallocate": break;
-        case "Submit":
-          submitted.set(`vault:${a.data}`, { scope: "vault", target: vault, selector: a.selector, name: VAULT_SELECTORS.find((s) => s.selector === a.selector)?.name ?? a.selector, data: a.data, executableAt: a.executableAt });
+        case "Submit": {
+          const name = VAULT_SELECTORS.find((s) => s.selector === a.selector)?.name ?? a.selector;
+          submitted.set(`vault:${a.data}`, { scope: "vault", target: vault, selector: a.selector, name, data: a.data, executableAt: a.executableAt, submittedBlock: l.blockNumber, txHash: l.transactionHash });
+          history.push({ kind: "Submitted", scope: "vault", target: vault, name, data: a.data, block: l.blockNumber, txHash: l.transactionHash, executableAt: a.executableAt });
           break;
-        case "Accept": case "Revoke": submitted.delete(`vault:${a.data}`); break;
+        }
+        case "Accept": case "Revoke":
+          submitted.delete(`vault:${a.data}`);
+          history.push({ kind: l.eventName === "Accept" ? "Accepted" : "Declined", scope: "vault", target: vault, name: VAULT_SELECTORS.find((s) => s.selector === a.selector)?.name ?? String(a.selector), data: a.data, block: l.blockNumber, txHash: l.transactionHash });
+          break;
       }
     }
     for (const l of adapterLogs) {
       const a = l.args;
-      if (l.eventName === "Submit") submitted.set(`${l.address}:${a.data}`, { scope: "adapter", target: l.address, selector: a.selector, name: ADAPTER_SELECTORS.find((s) => s.selector === a.selector)?.name ?? a.selector, data: a.data, executableAt: a.executableAt });
-      if (l.eventName === "Accept" || l.eventName === "Revoke") submitted.delete(`${l.address}:${a.data}`);
+      if (!["Submit", "Accept", "Revoke"].includes(l.eventName)) continue;
+      const name = ADAPTER_SELECTORS.find((s) => s.selector === a.selector)?.name ?? String(a.selector);
+      const key = `${l.address}:${a.data}`;
+      if (l.eventName === "Submit") submitted.set(key, { scope: "adapter", target: l.address, selector: a.selector, name, data: a.data, executableAt: a.executableAt, submittedBlock: l.blockNumber, txHash: l.transactionHash });
+      else submitted.delete(key);
+      history.push({ kind: l.eventName === "Submit" ? "Submitted" : l.eventName === "Accept" ? "Accepted" : "Declined", scope: "adapter", target: l.address, name, data: a.data, block: l.blockNumber, txHash: l.transactionHash, executableAt: l.eventName === "Submit" ? a.executableAt : undefined });
     }
   } catch (e: any) {
     if (withHistory) logsError = e?.shortMessage || e?.message || String(e);
@@ -263,6 +298,17 @@ export async function readVault(
   const pendingList = [...submitted.values()];
   const pendingCheck = await readMany(client, pendingList.map((p) => ({ address: p.target, abi: p.scope === "vault" ? vaultV2Abi : adapterAbi, functionName: "executableAt", args: [p.data] })));
   const pending = pendingList.filter((_, i) => (pendingCheck[i] ?? BigInt(0)) > BigInt(0));
+
+  // Timestamps for the pending items and the latest timelock events.
+  history.sort((x, y) => (x.block === y.block ? 0 : x.block > y.block ? -1 : 1));
+  const timelockHistory = history.slice(0, 40);
+  const blocks = [...new Set([...pending.map((p) => p.submittedBlock), ...timelockHistory.map((h) => h.block)].filter((b): b is bigint => b !== undefined))];
+  const blockTs = new Map<bigint, number>();
+  await Promise.all(blocks.map(async (b) => {
+    try { blockTs.set(b, Number((await client.getBlock({ blockNumber: b })).timestamp)); } catch { /* leave unknown */ }
+  }));
+  for (const p of pending) if (p.submittedBlock !== undefined) p.submittedAt = blockTs.get(p.submittedBlock);
+  for (const h of timelockHistory) h.ts = blockTs.get(h.block);
 
   const byLower = new Map<string, Address>();
   for (const a of [...allocatorSet, ...sentinelSet, ADDR.publicAllocator] as Address[]) if (!byLower.has(a.toLowerCase())) byLower.set(a.toLowerCase(), a);
@@ -355,9 +401,20 @@ export async function readVault(
     });
   }
 
+  const paMarkets = blueAdapter ? markets : [];
   const pa = await readMany(client, [
     { address: ADDR.publicAllocator, abi: publicAllocatorAbi, functionName: "vaultData", args: [vault] },
+    { address: ADDR.publicAllocator, abi: publicAllocatorAbi, functionName: "isActiveAdapter", args: [vault, blueAdapter ?? zeroAddress] },
+    ...paMarkets.flatMap((m) => {
+      const id = capId(m.capIdData);
+      return [
+        { address: ADDR.publicAllocator, abi: publicAllocatorAbi, functionName: "absoluteCap", args: [vault, id] },
+        { address: ADDR.publicAllocator, abi: publicAllocatorAbi, functionName: "canPullFromMarket", args: [vault, id] },
+      ];
+    }),
   ]);
+  const paByMarket: Record<string, { cap: bigint; canPull: boolean }> = {};
+  paMarkets.forEach((m, i) => { paByMarket[m.id] = { cap: pa[2 + 2 * i] ?? BigInt(0), canPull: Boolean(pa[3 + 2 * i]) }; });
   const assetInfo = tok(asset);
   const idleRes = await readMany(client, [{ address: asset, abi: erc20Abi, functionName: "balanceOf", args: [vault] }]);
 
@@ -387,7 +444,14 @@ export async function readVault(
     caps,
     markets,
     pending,
-    publicAllocator: { canPullFromIdle: Boolean(pa[0]?.[0]), penalty: pa[0]?.[1] ?? BigInt(0), isAllocator: allocators.some((a) => a.toLowerCase() === ADDR.publicAllocator.toLowerCase()) },
+    timelockHistory,
+    publicAllocator: {
+      canPullFromIdle: Boolean(pa[0]?.[0]),
+      penalty: pa[0]?.[1] ?? BigInt(0),
+      isAllocator: allocators.some((a) => a.toLowerCase() === ADDR.publicAllocator.toLowerCase()),
+      adapterActive: Boolean(pa[1]),
+      markets: paByMarket,
+    },
     idle: idleRes[0] ?? BigInt(0),
     logsFrom,
     logsError,

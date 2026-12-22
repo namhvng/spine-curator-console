@@ -4,13 +4,13 @@ import type { Address, Hex } from "viem";
 import { zeroAddress } from "viem";
 import type { VaultSnapshot } from "@/lib/reader";
 import {
-  adapterRevoke, encAdapter, encPA, encVault, makeAction, VAULT_SELECTORS, ADAPTER_SELECTORS, vaultExecute, vaultRevoke,
+  adapterRevoke, encAdapter, encVault, makeAction, VAULT_SELECTORS, ADAPTER_SELECTORS, vaultRevoke,
 } from "@/lib/actions";
 import { ADDR } from "@/lib/config";
 import { marketData, marketIdData, collateralIdData, morphoMarketId } from "@/lib/ids";
 import { asAddress, durationToSeconds, fmtAmount, fmtDuration, pctToWad, safeParseUnits, SECONDS_PER_YEAR, wadPct, isZero } from "@/lib/format";
-import { AdapterTimelockedButtons, AddressInput, Badge, Button, Card, Field, Flash, Input, KV, Note, Row, Select, TimelockedButtons, useQueue, Addr } from "./ui";
-import { useCapPicker, useMarketPicker } from "./pickers";
+import { AdapterTimelockedButtons, AddressInput, Button, Card, Field, Flash, Input, KV, Note, Row, Select, TimelockedButtons, useQueue, Addr } from "./ui";
+import { useCapPicker } from "./pickers";
 
 // ===================== OWNER =====================
 export function OwnerPanel({ snap }: { snap: VaultSnapshot }) {
@@ -62,7 +62,7 @@ export function OwnerPanel({ snap }: { snap: VaultSnapshot }) {
 }
 
 // ===================== CURATOR =====================
-export function CuratorPanel({ snap }: { snap: VaultSnapshot }) {
+export function CuratorPanel({ snap, goTimelocks }: { snap: VaultSnapshot; goTimelocks?: () => void }) {
   const { queue, flash } = useQueue();
   const v = snap.vault;
   const d = snap.asset.decimals;
@@ -90,9 +90,6 @@ export function CuratorPanel({ snap }: { snap: VaultSnapshot }) {
   const [gateKind, setGateKind] = useState("setSendAssetsGate");
   const [gate, setGate] = useState("");
   // timelocks
-  const [tlFn, setTlFn] = useState<string>(VAULT_SELECTORS.find((s) => s.name === "increaseAbsoluteCap")!.selector);
-  const [tlDays, setTlDays] = useState("3");
-  const [tlHours, setTlHours] = useState("0");
   const [abdFn, setAbdFn] = useState<string>(VAULT_SELECTORS.find((s) => s.name === "setAdapterRegistry")!.selector);
   const [abdConfirm, setAbdConfirm] = useState(false);
   // adapter admin
@@ -103,9 +100,6 @@ export function CuratorPanel({ snap }: { snap: VaultSnapshot }) {
   const [aTlHours, setATlHours] = useState("0");
 
   const absWei = safeParseUnits(abs, d);
-  const tlSecs = durationToSeconds(tlDays, tlHours);
-  const curTl = snap.timelocks.find((t) => t.selector === tlFn)?.timelock ?? BigInt(0);
-  const tlName = VAULT_SELECTORS.find((s) => s.selector === tlFn)?.name ?? tlFn;
   const curCap = cap.picked ? snap.caps.find((c) => c.idData.toLowerCase() === cap.picked!.idData.toLowerCase()) : undefined;
   const blueTimelocks = snap.adapters.find((a) => a.isBlue)?.timelocks ?? [];
   const aCurTl = blueTimelocks.find((t) => t.selector === aTlFn)?.timelock ?? BigInt(0);
@@ -113,26 +107,12 @@ export function CuratorPanel({ snap }: { snap: VaultSnapshot }) {
 
   return (
     <div className="grid">
-      <Card title="Pending actions" right={<Flash text={flash} />}>
-        {snap.pending.length === 0 ? <p className="muted">Nothing pending.</p> : (
-          <table className="table">
-            <thead><tr><th>Function</th><th>Where</th><th>Executable</th><th></th></tr></thead>
-            <tbody>
-              {snap.pending.map((p) => (
-                <tr key={p.target + p.data}>
-                  <td>{p.name}</td>
-                  <td className="muted">{p.scope}</td>
-                  <td>{p.executableAt <= now ? <Badge tone="ok">now</Badge> : `in ${fmtDuration(p.executableAt - now)}`}</td>
-                  <td className="actions">
-                    <Button kind="primary" disabled={p.executableAt > now} onClick={() => queue(p.scope === "vault" ? vaultExecute(v, p.name, p.data) : makeAction(`Adapter execute: ${p.name}`, p.target, p.data, "Anyone"))}>Execute</Button>
-                    <Button onClick={() => queue(p.scope === "vault" ? vaultRevoke(v, p.name, p.data) : adapterRevoke(p.target, p.name, p.data))}>Revoke</Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <Card title="Timelocked changes" right={<Flash text={flash} />}>
+        {snap.pending.length === 0 ? <p className="muted">Nothing submitted and waiting.</p> : (
+          <p className="small">{snap.pending.filter((p) => p.executableAt <= now).length} ready to accept, {snap.pending.filter((p) => p.executableAt > now).length} waiting for their timelock.</p>
         )}
-        <p className="muted small">Anyone can execute a pending action once its timelock has passed. The curator or a sentinel can revoke it before then.</p>
+        {goTimelocks && <Button onClick={goTimelocks}>Open Timelocks</Button>}
+        <p className="muted small">Accept, decline and change timelocks in the Timelocks tab.</p>
       </Card>
 
       <Card title="Caps">
@@ -206,20 +186,8 @@ export function CuratorPanel({ snap }: { snap: VaultSnapshot }) {
         <TimelockedButtons snap={snap} name={gateKind as "setSendAssetsGate"} label={`${gateKind} ${gate || "none"}`} inner={encVault(gateKind, [asAddress(gate) ?? zeroAddress])} disabled={gate !== "" && !asAddress(gate)} />
       </Card>
 
-      <Card title="Timelocks">
-        <Row>
-          <Field label="Function"><Select value={tlFn} onChange={setTlFn}>{VAULT_SELECTORS.filter((s) => s.name !== "decreaseTimelock").map((s) => <option key={s.selector} value={s.selector}>{s.name}</option>)}</Select></Field>
-          <Field label="Days"><Input value={tlDays} onChange={(e) => setTlDays(e.target.value)} /></Field>
-          <Field label="Hours"><Input value={tlHours} onChange={(e) => setTlHours(e.target.value)} /></Field>
-        </Row>
-        <p className="muted small">Current timelock for {tlName}: {fmtDuration(curTl)}. Raising uses increaseTimelock (its own timelock applies). Lowering waits for the current timelock of {tlName}.</p>
-        {tlSecs >= curTl ? (
-          <TimelockedButtons snap={snap} name="increaseTimelock" label={`Timelock ${tlName} → ${fmtDuration(tlSecs)}`} inner={encVault("increaseTimelock", [tlFn as Hex, tlSecs])} disabled={tlSecs === curTl} />
-        ) : (
-          <TimelockedButtons snap={snap} name="decreaseTimelock" label={`Timelock ${tlName} → ${fmtDuration(tlSecs)}`} inner={encVault("decreaseTimelock", [tlFn as Hex, tlSecs])} />
-        )}
-        <hr />
-        <Note tone="danger">Abdicating permanently disables a function. Pending submissions for it can never execute.</Note>
+      <Card title="Abdicate a function" tone="danger">
+        <Note tone="danger">Abdicating permanently disables a function. Pending submissions for it can never execute. Timelock lengths are set in the Timelocks tab.</Note>
         <Row>
           <Field label="Abdicate function" grow><Select value={abdFn} onChange={setAbdFn}>{VAULT_SELECTORS.map((s) => <option key={s.selector} value={s.selector}>{s.name}</option>)}</Select></Field>
         </Row>
@@ -250,75 +218,6 @@ export function CuratorPanel({ snap }: { snap: VaultSnapshot }) {
           )}
         </Card>
       )}
-    </div>
-  );
-}
-
-// ===================== ALLOCATOR =====================
-export function AllocatorPanel({ snap }: { snap: VaultSnapshot }) {
-  const { queue, flash } = useQueue();
-  const v = snap.vault;
-  const d = snap.asset.decimals;
-  const blue = snap.adapters.find((a) => a.isBlue)?.address;
-  const m1 = useMarketPicker(snap, "Market");
-  const [amount, setAmount] = useState("");
-  const liq = useMarketPicker(snap, "Liquidity market");
-  const [maxRate, setMaxRate] = useState("200");
-  const paM = useMarketPicker(snap, "Market");
-  const [paCap, setPaCap] = useState("");
-  const [paPull, setPaPull] = useState("true");
-  const [paIdle, setPaIdle] = useState(snap.publicAllocator.canPullFromIdle ? "true" : "false");
-  const [paPenalty, setPaPenalty] = useState("0");
-  const amt = safeParseUnits(amount, d);
-  const PA = ADDR.publicAllocator;
-
-  if (!blue) return <Note tone="warn">Add the Morpho market adapter to the vault first (Deploy & markets, then Curator).</Note>;
-  return (
-    <div className="grid">
-      <Card title="Allocate and deallocate" right={<Flash text={flash} />}>
-        <Row>{m1.ui}</Row>
-        <Row><Field label={`Amount (${snap.asset.symbol})`} grow hint={`Idle in vault: ${fmtAmount(snap.idle, d)}`}><Input value={amount} onChange={(e) => setAmount(e.target.value)} /></Field></Row>
-        <Row>
-          <Button kind="primary" disabled={!m1.picked || !amt} onClick={() => queue(makeAction(`Allocate ${amount} to ${m1.picked!.label}`, v, encVault("allocate", [blue, marketData(m1.picked!.params), amt]), "Allocator"))}>Queue allocate</Button>
-          <Button disabled={!m1.picked || !amt} onClick={() => queue(makeAction(`Deallocate ${amount} from ${m1.picked!.label}`, v, encVault("deallocate", [blue, marketData(m1.picked!.params), amt]), "Allocator or Sentinel"))}>Queue deallocate</Button>
-        </Row>
-        <p className="muted small">Allocations must stay within all three caps (adapter, collateral, market). Deallocations are limited by the market&apos;s free liquidity.</p>
-      </Card>
-
-      <Card title="Liquidity market and max rate">
-        <Row>{liq.ui}</Row>
-        <Row>
-          <Button kind="primary" disabled={!liq.picked} onClick={() => queue(makeAction(`Liquidity market → ${liq.picked!.label}`, v, encVault("setLiquidityAdapterAndData", [blue, marketData(liq.picked!.params)]), "Allocator"))}>Queue set liquidity market</Button>
-          <Button onClick={() => queue(makeAction("Clear liquidity market (deposits stay idle)", v, encVault("setLiquidityAdapterAndData", [zeroAddress, "0x"]), "Allocator"))}>Clear</Button>
-        </Row>
-        <p className="muted small">Deposits are supplied to this market and withdrawals are taken from it first.</p>
-        <hr />
-        <Row><Field label="Max rate (% APR, max 200)" grow hint="Caps how fast the share price can rise. Depositors earn nothing while it is 0."><Input value={maxRate} onChange={(e) => setMaxRate(e.target.value)} /></Field></Row>
-        <Button kind="primary" disabled={Number(maxRate) > 200} onClick={() => queue(makeAction(`Max rate ${maxRate}% APR`, v, encVault("setMaxRate", [pctToWad(maxRate) / SECONDS_PER_YEAR]), "Allocator"))}>Queue set max rate</Button>
-      </Card>
-
-      <Card title="Public Allocator">
-        <p className="muted small">Lets borrowers pull vault liquidity into a market, within limits set here by any vault allocator. The Public Allocator must itself be a vault allocator (Curator tab). Status: {snap.publicAllocator.isAllocator ? <Badge tone="ok">allocator</Badge> : <Badge tone="warn">not an allocator</Badge>}</p>
-        <Row>
-          <Button onClick={() => queue(makeAction("PA: activate Morpho market adapter", PA, encPA("setIsActiveAdapter", [v, blue, true]), "Allocator"))}>Queue activate adapter</Button>
-          <Button onClick={() => queue(makeAction("PA: deactivate adapter", PA, encPA("setIsActiveAdapter", [v, blue, false]), "Allocator"))}>Deactivate</Button>
-        </Row>
-        <Row>{paM.ui}</Row>
-        <Row>
-          <Field label={`Max allocation via PA (${snap.asset.symbol})`} grow><Input value={paCap} onChange={(e) => setPaCap(e.target.value)} /></Field>
-          <Field label="Can pull from this market"><Select value={paPull} onChange={setPaPull}><option value="true">Yes</option><option value="false">No</option></Select></Field>
-        </Row>
-        <Row>
-          <Button kind="primary" disabled={!paM.picked || safeParseUnits(paCap, d) === undefined} onClick={() => queue(makeAction(`PA: max allocation ${paCap} for ${paM.picked!.label}`, PA, encPA("setAbsoluteCap", [v, blue, paM.picked!.params, safeParseUnits(paCap, d)]), "Allocator"))}>Queue PA cap</Button>
-          <Button disabled={!paM.picked} onClick={() => queue(makeAction(`PA: can pull from ${paM.picked!.label}: ${paPull}`, PA, encPA("setCanPullFromMarket", [v, blue, paM.picked!.params, paPull === "true"]), "Allocator"))}>Queue pull setting</Button>
-        </Row>
-        <Row>
-          <Field label="Can pull from idle"><Select value={paIdle} onChange={setPaIdle}><option value="true">Yes</option><option value="false">No</option></Select></Field>
-          <Button onClick={() => queue(makeAction(`PA: pull from idle ${paIdle}`, PA, encPA("setCanPullFromIdle", [v, paIdle === "true"]), "Allocator"))}>Queue</Button>
-          <Field label="Fee paid by caller (% of amount moved)"><Input value={paPenalty} onChange={(e) => setPaPenalty(e.target.value)} /></Field>
-          <Button onClick={() => queue(makeAction(`PA: fee ${paPenalty}%`, PA, encPA("setPenalty", [v, pctToWad(paPenalty)]), "Allocator"))}>Queue</Button>
-        </Row>
-      </Card>
     </div>
   );
 }
