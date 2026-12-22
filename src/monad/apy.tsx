@@ -16,13 +16,15 @@ export function useNetApy(vaults: Vault[]) {
   const assets = [...new Set(vaults.map((v) => v.asset.address.toLowerCase()))].sort();
   const subs = [...new Set(vaults.flatMap((v) => v.subVaults.map((s) => s.address.toLowerCase())))].sort();
   const own = useQuery({
-    queryKey: ["sub-rates", assets.join()], enabled: subs.length > 0, staleTime: 60_000, refetchInterval: 300_000, placeholderData: (p) => p,
+    queryKey: ["sub-rates", assets.join()], retry: 5, retryDelay: (n) => 1000 * (n + 1), enabled: subs.length > 0, staleTime: 60_000, refetchInterval: 300_000, placeholderData: (p) => p,
     queryFn: async () => {
       const aave = AAVE.markets.filter((m) => assets.includes(m.asset.toLowerCase()));
       const [morpho, pools] = await Promise.all([
         Promise.all(assets.map((a) => fetchJson<{ vaults: MorphoVault[] }>(`/monad/api/morpho?asset=${a}`))),
         many(client, aave.map((m) => ({ address: AAVE.pool, abi: aavePoolAbi, functionName: "getReserveData", args: [m.asset] }))),
       ]);
+      // A refused read must fail, so it is tried again instead of leaving the total blank.
+      if (pools.some((x) => !x)) throw new Error("Could not read Aave");
       return Object.fromEntries([
         ...morpho.flatMap((r) => r.vaults).flatMap((m) => (m.apy === null ? [] : [[m.address.toLowerCase(), m.apy * 100]])),
         ...aave.flatMap((m, i) => (pools[i] ? [[m.address.toLowerCase(), Math.expm1(Number(pools[i].currentLiquidityRate) / 1e27) * 100]] : [])),

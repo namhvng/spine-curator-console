@@ -25,6 +25,18 @@ async function at(client: PublicClient, blockNumber: bigint, calls: Call[]): Pro
   return { t: Number(r[0]), r: r.slice(1) };
 }
 
+const rest = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Monad's public node refuses bursts, so ask in small groups and try a refused one again. */
+async function paced<T, R>(list: T[], ask: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  const once = async (x: T, n = 0): Promise<R> => ask(x).catch(async (e) => { if (n >= 4) throw e; await rest(1000 * (n + 1)); return once(x, n + 1); });
+  for (let i = 0; i < list.length; i += 10) {
+    if (i) await rest(250);
+    out.push(...(await Promise.all(list.slice(i, i + 10).map((x) => once(x)))));
+  }
+  return out;
+}
+
 async function readPast(client: PublicClient, v: Vault) {
   const { spineVaultCreateds: made } = await indexer<{ spineVaultCreateds: { blockTimestamp: string }[] }>("created", v.address);
   if (!made?.length) throw new Error("No creation date");
@@ -50,14 +62,14 @@ async function readPast(client: PublicClient, v: Vault) {
   const V = (functionName: string, args?: readonly unknown[]): Call => ({ address: v.address, abi: vaultAbi, functionName, args });
   const C = (functionName: string, args?: readonly unknown[]): Call => ({ address: v.controller, abi: controllerAbi, functionName, args });
   const SUBS = 12, CFGS = 60, one = BigInt(10) ** BigInt(v.decimals), d = v.asset.decimals;
-  const first = await Promise.all(times.map((t) => at(client, t === now ? head.number : block(t), [
+  const first = await paced(times, (t) => at(client, t === now ? head.number : block(t), [
     V("totalAssets"), V("convertToAssets", [one]), V("perfFee"), V("mgtFee"), C("totalDebt"),
     ...Array.from({ length: SUBS }, (_, i) => V("subVaults", [BigInt(i)])), ...Array.from({ length: CFGS }, (_, i) => C("borrowConfigs", [BigInt(i)])),
-  ])));
+  ]));
   const subs = [...new Set(first.flatMap(({ r }) => r.slice(5, 5 + SUBS).flatMap((s) => (s ? [String(s[0]).toLowerCase()] : []))))];
   const aave = (s: string) => AAVE.markets.find((m) => m.address.toLowerCase() === s);
   const priceOf = (s: string): Call => ({ address: s as Address, abi: vaultAbi, functionName: "convertToAssets", args: [BIG] });
-  const second = await Promise.all(times.map((t) => at(client, t === now ? head.number : block(t), subs.flatMap((s): Call[] => {
+  const second = await paced(times.map((t, i) => ({ t, on: Boolean(first[i].r[0]) })), async ({ t, on }) => (!on ? { t, r: [] } : at(client, t === now ? head.number : block(t), subs.flatMap((s): Call[] => {
     const m = aave(s);
     return [
       { address: s as Address, abi: erc20Abi, functionName: "balanceOf", args: [v.address] }, priceOf(s),
@@ -66,7 +78,7 @@ async function readPast(client: PublicClient, v: Vault) {
     ];
   }))));
   // Each destination's rate is how much its share price grew over the week before, so start a week before the vault did.
-  const early = await Promise.all(Array.from({ length: 15 }, (_, i) => born - WEEK + (i * WEEK) / 15).map((t) => at(client, block(t), subs.map(priceOf))));
+  const early = await paced(subs.length ? Array.from({ length: 15 }, (_, i) => born - WEEK + (i * WEEK) / 15) : [], (t) => at(client, block(t), subs.map(priceOf)));
   const curve = subs.map((_, i) => [...early.map((e) => ({ t: e.t, p: e.r[i] })), ...second.map((e) => ({ t: e.t, p: e.r[i * 4 + 1] }))].flatMap((x) => (x.p ? [{ t: x.t, p: Number(x.p) }] : [])));
   const growth = (i: number, t: number, p: number) => {
     const c = curve[i], want = t - WEEK, k = c.findIndex((x) => x.t >= want);
@@ -114,12 +126,16 @@ function toPoints(past: Snap[], rewards: Rewards | undefined, nowApy: NetApy | u
   });
 }
 
+// The last chart, shown while a fresh one loads.
+const keep = (a: string) => `spine-monad-past-${a.toLowerCase()}`;
+const kept = (a: string): Snap[] | undefined => { try { return JSON.parse(localStorage.getItem(keep(a)) ?? "null") ?? undefined; } catch { return undefined; } };
+
 type View = "apy" | "price" | "deposits" | "borrowed";
 export function History({ v, borrowed }: { v: Vault; borrowed?: boolean }) {
   const [view, setView] = useState<View>("apy");
   const client = useClient();
   const net = useNetApy([v]);
-  const q = useQuery({ queryKey: ["past", v.address], staleTime: 600_000, gcTime: 3_600_000, retry: 1, queryFn: () => readPast(client, v) });
+  const q = useQuery({ queryKey: ["past", v.address], staleTime: 600_000, gcTime: 3_600_000, retry: 2, placeholderData: () => kept(v.address), queryFn: async () => { const past = await readPast(client, v); try { localStorage.setItem(keep(v.address), JSON.stringify(past)); } catch { /* only a shortcut */ } return past; } });
   const points = q.data ? toPoints(q.data, net.rewards, net.of(v)) : [];
   return (
     <>
