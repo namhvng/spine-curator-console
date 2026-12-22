@@ -93,7 +93,7 @@ export default function CuratorPage() {
       </nav>
 
       <div className="layout">
-        <main>
+        <div className="console-main">
           {needsVault && !vault && <Note>Open a vault above, or create one in Deploy &amp; markets.</Note>}
           {needsVault && vault && isLoading && <p className="muted">{progress || "Loading vault…"}</p>}
           {needsVault && error && <Note tone="danger">{(error as Error).message}</Note>}
@@ -104,7 +104,7 @@ export default function CuratorPage() {
           {tab === "Sentinel" && snap && <SentinelPanel snap={snap} />}
           {tab === "Owner" && snap && <OwnerPanel snap={snap} />}
           {tab === "Deploy & markets" && <DeployPanel snap={snap} />}
-        </main>
+        </div>
         <QueuePanel vault={vault} />
       </div>
     </div>

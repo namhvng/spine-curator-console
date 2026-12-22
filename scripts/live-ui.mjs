@@ -121,12 +121,12 @@ try {
     await page.waitForSelector("text=Total assets", { timeout: 120000 });
     await page.waitForTimeout(8000);
     out("roles:", (await page.locator(".ph h1").innerText()).replace(/\s+/g, " "));
-    out("dashboard:", (await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500));
+    out("dashboard:", (await page.locator(".console-main").innerText()).replace(/\s+/g, " ").slice(0, 1500));
     await shot("4-curator");
     for (const t of ["Curator", "Allocator", "Sentinel", "Owner", "Deploy & markets"]) {
       await page.click(`nav.tabs >> text=${t}`);
       await page.waitForTimeout(1500);
-      out(`TAB ${t}:`, (await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 700));
+      out(`TAB ${t}:`, (await page.locator(".console-main").innerText()).replace(/\s+/g, " ").slice(0, 700));
       await shot("5-" + t.replace(/\W+/g, ""));
     }
     // execute a harmless allocator action through the queue: set max rate to its current value (200% APR)
@@ -134,7 +134,7 @@ try {
     await page.waitForTimeout(1000);
     const mr = page.locator("label:has-text('Max rate') input").first();
     await mr.fill("200");
-    await page.locator(".card:has-text('Max rate') button:has-text('Queue')").first().click();
+    await page.locator("button:has-text('Queue set max rate')").first().click();
     await page.waitForSelector(".queue-list li", { timeout: 10000 });
     out("queued:", await page.locator(".queue-list li").allInnerTexts());
     const sendBtn = page.locator(".queue button:has-text('Send')").first();

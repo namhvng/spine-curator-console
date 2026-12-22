@@ -35,7 +35,8 @@ function hashColor(s: string) {
   return `#${(h & 0xffffff).toString(16).padStart(6, "0")}`;
 }
 export function Ic({ s, z = 32 }: { s: string; z?: number }) {
-  const k = s.toUpperCase();
+  // bridged tokens (USDC.e, WBTC.e) use the same mark as the original
+  const k = s.toUpperCase().replace(/\.E$/, "");
   const g = GLYPH[k] ?? (s.replace(/[^A-Za-z0-9]/g, "").slice(0, 2) || "?");
   return (
     <span className="ic" title={s} style={{ width: z, height: z, fontSize: Math.round(z * (g.length > 1 ? 0.36 : 0.46)), background: COLORS[k] ?? hashColor(k) }}>
