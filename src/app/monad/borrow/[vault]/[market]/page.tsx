@@ -33,7 +33,7 @@ export default function MarketPage({ params }: { params: Promise<{ vault: string
             <Stats items={[["Lowest rate", first ? `${first.rate / 100}%` : "Full", "Fixed until maturity", "v"], ["Available", fa(free, d, s), "At all rates"], ["Maturity", m.maturity > now ? `in ${span(m.maturity - now)}` : "Ended", date(m.maturity)], ["Max LTV", `${c.ltv / 100}%`, `Liquidation at ${c.lltv / 100}%`]]} />
             <div className="mhead"><h2>Creditbooks</h2></div>
             <div className="scroll"><table className="tb stack la"><thead><tr><th>Fixed rate</th><th>Can borrow now</th><th>Limit at maturity</th><th>Used</th></tr></thead><tbody>
-              {m.offers.map((o) => <tr key={o.rate}><td className="green">{o.rate / 100}%</td><td data-l="Can borrow now">{fa(roomFor(o, now), d, s)}</td><td data-l="Limit">{fa(o.limit, d, s)}</td><td data-l="Used"><Meter f={o.limit > Z ? Number(o.borrowed) / Number(o.limit) : 0} />{o.limit > Z ? pct(Number(o.borrowed) / Number(o.limit), 0) : "Closed"}</td></tr>)}
+              {m.offers.filter((o) => o.limit > Z || o.borrowed > Z).map((o) => <tr key={o.rate}><td className="green">{o.rate / 100}%</td><td data-l="Can borrow now">{fa(roomFor(o, now), d, s)}</td><td data-l="Limit">{fa(o.limit, d, s)}</td><td data-l="Used"><Meter f={o.limit > Z ? Number(o.borrowed) / Number(o.limit) : 0} />{o.limit > Z ? pct(Number(o.borrowed) / Number(o.limit), 0) : "Closed"}</td></tr>)}
             </tbody></table></div>
           </div>
           <Positions v={v} m={m} now={now} />
