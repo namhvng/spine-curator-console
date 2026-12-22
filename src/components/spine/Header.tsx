@@ -31,6 +31,7 @@ export function Header() {
   const nav: [string, string][] = [["/", "Earn"], ["/borrow", "Borrow"], ["/curator", "Curator"]];
   const on = (href: string) => (href === "/" ? path === "/" || path.startsWith("/vault") : path.startsWith(href) || (href === "/borrow" && path.startsWith("/market")));
   const wrong = mounted && isConnected && chainId !== chain.id;
+  if (path.startsWith("/monad")) return null; // Spine Monad has its own header
 
   return (
     <header className="hd wrap">

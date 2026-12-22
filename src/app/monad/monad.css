@@ -1,0 +1,27 @@
+/* Only the Spine Monad pages use these. */
+.mtray{position:fixed;right:16px;bottom:16px;z-index:30;width:min(380px,calc(100vw - 32px));max-height:min(70vh,620px);overflow-y:auto;background:var(--card);border:1px solid var(--line2);border-radius:14px;box-shadow:0 14px 44px rgba(0,0,0,.18);padding:16px}
+.mtray .queue-head{margin-bottom:8px}.mtray .tl-buttons{margin:12px 0 0}
+.mform{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:12px;padding:16px;align-items:end}
+.mform>label,.mform>div{display:grid;gap:4px;font-size:12px;font-weight:500;color:var(--mute);align-content:end}
+.mform .wide{grid-column:1/-1}
+.mform .input{font-size:16px}
+.mform em,.hint{font-style:normal;font-weight:400;font-size:12px;color:var(--mute)}.mform em.bad{color:var(--red)}
+.mact{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 16px}
+.mhead{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mhead h2{font-size:18px;font-weight:500}.mhead p{margin:2px 0 0;font-size:14px;color:var(--mute)}
+.mgap{display:grid;gap:16px}.mgap .card+.card{margin-top:0}
+.mstep{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 12px;padding:16px;border-top:1px solid var(--line);align-items:start}
+.mstep:first-of-type{border-top:0}
+.mstep .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:500;background:var(--chip);color:var(--mute)}
+.mstep.done .n{background:var(--green);color:var(--card)}.mstep.next .n{background:var(--vl);color:#fff}
+.mstep h3{font-size:16px;font-weight:500;padding-top:2px}
+.mstep ul{list-style:none;margin:6px 0 0;padding:0;font-size:14px;display:grid;gap:4px}
+.mstep li{display:grid;grid-template-columns:18px minmax(0,1fr);color:var(--mute)}
+.mstep li.ok i{color:var(--green)}.mstep li.warn i,.mstep li.warn{color:var(--amber)}.mstep li i{font-style:normal}
+.mstep.next li.todo{color:var(--ink)}
+.offers input{text-align:right}
+@media(max-width:600px){.mstep{grid-template-columns:34px minmax(0,1fr)}.mstep>.btn,.mstep>a.btn{grid-column:2;justify-self:start}}
+.monad a.btn{display:inline-flex;align-items:center}
+main:has(.mtray){padding-bottom:440px!important}
+.monad .pills a,.monad .tabs button{flex:none}
+@media(max-width:600px){.monad .pills{order:3;width:100%}}

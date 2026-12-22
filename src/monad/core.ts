@@ -1,0 +1,494 @@
+import type { Abi, Address, Hex, PublicClient } from "viem";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, erc20Abi, isAddressEqual, keccak256, parseAbi, toFunctionSelector, zeroAddress } from "viem";
+import { monad } from "viem/chains";
+
+// Spine's contracts on Monad mainnet, plus everything the /monad pages read from them.
+// This folder is separate from the Morpho-on-RISE site in src/lib.
+
+export const MONAD_RPC = process.env.NEXT_PUBLIC_MONAD_RPC || "https://rpc.monad.xyz";
+const NO_MULTICALL = process.env.NEXT_PUBLIC_MONAD_NO_MULTICALL === "1";
+export const chain = { ...monad, rpcUrls: { default: { http: [MONAD_RPC] } }, contracts: NO_MULTICALL ? ({} as typeof monad.contracts) : monad.contracts };
+export const EXPLORER = "https://monadvision.com";
+export const A = {
+  factory: "0x4f03B5de1f55cCde817db39B687011c1D96Aab21",
+  controllerFactory: "0x766907f58c99D4c0eEFaC6755f03A857fF0E7736",
+  managers: "0x14363a1Ad9988878505d5DdEcEeB58cf07c1B95E",
+  ausd: "0x00000000eFE302BEAA2b3e6e1b18d08D69a9012a",
+  ausdFeed: "0xe20751c7b5867bcbef815ffc1b284c3f412a9e13",
+  strusd: "0x683fb58ee77172626d5b49087ddac71ef7825d20",
+  strusdFeed: "0xb81131b6368b3f0a83af09db4e39ac23da96c2db",
+  sharpbyteTori: "0x790e4f829fe865d432c4ea83b8b15f8871415b6c",
+} as const satisfies Record<string, Address>;
+
+/** Fixed by the Spine app when it creates a vault: how old the deposit asset's price may be. */
+export const DEBT_FEED_HEARTBEAT = 90_000;
+export const MAX_DELAY_DEFAULT = 604_800;
+
+const Z = BigInt(0);
+const YEAR = BigInt(31_536_000);
+const BPS = BigInt(10_000);
+
+const timelockAbi = [
+  "function submit(bytes data)",
+  "function revoke(bytes data)",
+  "function revoke(bytes data, address user)",
+  "function timelock(bytes4 selector) view returns (uint256)",
+  "function timelockWindow(bytes4 selector) view returns (uint256)",
+  "function executableAt(bytes32 key) view returns (uint256)",
+  "function expiresAt(bytes32 key) view returns (uint256)",
+  "function increaseTimelock(bytes4 selector, uint256 newDuration)",
+  "function decreaseTimelock(bytes4 selector, uint256 newDuration)",
+  "function maxDelay() view returns (uint256)",
+  "function managerController() view returns (address)",
+  "function owner() view returns (address)",
+  "function transferOwnership(address newOwner)",
+  "function pause()",
+  "function unpause()",
+  "function paused() view returns (bool)",
+  "function mgtFee() view returns (uint16 feeBps, address vault)",
+  "function setMgtFee((uint16 feeBps, address vault) feeInfo)",
+  "error CannotChangeDurationOfThisTimelock()",
+  "error DataNotTimelocked(bytes32 key)",
+  "error NewDurationExceedsMaximumAllowedDelay(uint256 maxDelay, uint256 newDuration)",
+  "error NewDurationMustBeGreater(uint256 currentDuration, uint256 newDuration)",
+  "error NewDurationMustBeLess(uint256 currentDuration, uint256 newDuration)",
+  "error NotManager(address caller)",
+  "error OwnableInvalidOwner(address owner)",
+  "error OwnableUnauthorizedAccount(address account)",
+  "error TimelockAlreadySubmitted(bytes32 key)",
+  "error TimelockExpired(uint256 expiresAt, uint256 currentTime)",
+  "error TimelockNotReady(uint256 executableAt, uint256 currentTime)",
+  "error EnforcedPause()",
+  "error ExpectedPause()",
+  "error ReentrancyGuardReentrantCall()",
+  "error SafeERC20FailedOperation(address token)",
+] as const;
+
+export const vaultAbi = parseAbi([
+  ...timelockAbi,
+  "function name() view returns (string)",
+  "function symbol() view returns (string)",
+  "function decimals() view returns (uint8)",
+  "function asset() view returns (address)",
+  "function borrowController() view returns (address)",
+  "function totalAssets() view returns (uint256)",
+  "function totalSupply() view returns (uint256)",
+  "function totalAssetsInSubVaults(bool onlyActive) view returns (uint256)",
+  "function balanceOf(address account) view returns (uint256)",
+  "function convertToAssets(uint256 shares) view returns (uint256)",
+  "function convertToShares(uint256 assets) view returns (uint256)",
+  "function maxDeposit(address receiver) view returns (uint256)",
+  "function maxRedeem(address owner) view returns (uint256)",
+  "function maxWithdraw(address owner) view returns (uint256)",
+  "function depositCap() view returns (uint256)",
+  "function perfFee() view returns (uint16 feeBps, address vault)",
+  "function subVaultsLength() view returns (uint256)",
+  "function subVaults(uint256 index) view returns (address vault, uint64 weight, bool active)",
+  "function deposit(uint256 assets, address receiver) returns (uint256)",
+  "function withdraw(uint256 assets, address receiver, address owner) returns (uint256)",
+  "function redeem(uint256 shares, address receiver, address owner) returns (uint256)",
+  "function setPerfFee((uint16 feeBps, address vault) newPerfFee)",
+  "function setDepositCap(uint256 newDepositCap)",
+  "function addSubVault((address vault, uint64 weight, bool active) newSubVault)",
+  "function removeSubVault(address vaultAddress)",
+  "function setSubVaultWeight(address vaultAddress, uint64 newWeight)",
+  "function setSubVaultStatus(address vaultAddress, bool isActive)",
+  "function withdrawRewardTokens(address rewardToken, uint256 amount, address to)",
+  "function setTimelockWindow(bytes4 selector, uint256 newWindow)",
+  "error AssetMismatch(address expected, address actual)",
+  "error CannotRemoveInactiveSubVault(address vault)",
+  "error CannotWithdrawSubVaultAsset(address rewardToken)",
+  "error CannotWithdrawUnderlyingAsset()",
+  "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
+  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  "error ERC4626ExceededMaxRedeem(address owner, uint256 shares, uint256 max)",
+  "error ERC4626ExceededMaxWithdraw(address owner, uint256 assets, uint256 max)",
+  "error InsufficientSubVaultLiquidity(uint256 shortfall)",
+  "error InvalidFeeBps(uint256 feeBps)",
+  "error InvalidSubVault()",
+  "error InvalidVault(address vault)",
+  "error ResuppliedVaultAlreadyExists(address vault)",
+  "error SameStatus(address vault, bool isActive)",
+  "error SubVaultInactive(address vault)",
+  "error SubVaultNotExists(uint256 index)",
+  "error TooManySubVaults(uint256 maxSubVaults)",
+  "error WeightMustBeGreaterThanZero()",
+]);
+
+export const controllerAbi = parseAbi([
+  ...timelockAbi,
+  "function totalDebt() view returns (uint256)",
+  "function configCount() view returns (uint256)",
+  "function borrowConfigs(uint256 index) view returns (address collateralToken, uint32 maturity, uint16 interestRate, uint16 earlyExitPenalty, uint32 gracePeriod, uint256 borrowLimit, uint256 borrowMinAmount, uint256 currentBorrowed)",
+  "function collateralInfo(address token) view returns (uint16 lltv, uint16 ltv, uint16 softLltv, uint16 liqPenalty, uint256 borrowLimit, (address priceFeed, uint32 heartbeat) priceData)",
+  "function collateralBalance(address user, address token) view returns (uint256)",
+  "function positionCount(address account, address token) view returns (uint256)",
+  "function positionsOf(address account, address token, uint256 index) view returns (uint32 maturity, uint16 interestRate, uint16 earlyExitPenalty, uint256 debtAmount)",
+  "function debtTokenPriceFeed() view returns (address priceFeed, uint32 heartbeat)",
+  "function earlyExitFeeVault() view returns (address)",
+  "function softLiqDelay() view returns (uint256)",
+  "function badDebtInfo() view returns (uint256 total, uint256 repaid)",
+  "function depositCollateral(address borrower, address collateralToken, uint256 amount)",
+  "function withdrawCollateral(address borrower, address collateralToken, uint256 amount)",
+  "function borrow(address borrower, address collateralToken, uint32 maturity, uint16 interestRate, uint256 assets, bytes callbackData) returns (uint256 debtAmount, bytes res)",
+  "function repay(address borrower, address collateralToken, uint32 maturity, uint16 interestRate, uint256 debtAmount, bytes callbackData) returns (uint256 tokenAmountIn, bytes res)",
+  "function addBorrowConfigs((address collateralToken, uint32 maturity, uint16 interestRate, uint16 earlyExitPenalty, uint32 gracePeriod, uint256 borrowLimit, uint256 borrowMinAmount)[] configs)",
+  "function setBorrowConfig((address collateralToken, uint32 maturity, uint16 interestRate, uint16 earlyExitPenalty, uint32 gracePeriod, uint256 borrowLimit, uint256 borrowMinAmount) capParams)",
+  "function removeBorrowConfig(address collateralToken, uint32 maturity, uint16 interestRate)",
+  "function setCollateral(address collateralToken, (uint16 lltv, uint16 ltv, uint16 softLltv, uint16 liqPenalty, uint256 borrowLimit, (address priceFeed, uint32 heartbeat) priceData) data)",
+  "function disableCollateral(address collateralToken)",
+  "function setDebtTokenPriceFeed((address priceFeed, uint32 heartbeat) priceData)",
+  "function setSoftLiqDelay(uint256 newDelay)",
+  "function setEarlyExitFeeVault(address vault)",
+  "function setTimelockWindow(bytes4 selector, uint256 newWindow)",
+  "error AmountMustBeGreaterThanZero()",
+  "error BorrowConfigExists()",
+  "error BorrowConfigNotFound()",
+  "error CannotRemoveConfigWithActiveBorrows()",
+  "error CollateralTokenAlreadyActive()",
+  "error CollateralTokenNotSupported()",
+  "error ExceedBorrowLimit()",
+  "error InsufficientCollateralBalance()",
+  "error InvalidDebtTokenPriceFeed()",
+  "error InvalidEarlyExitPenalty()",
+  "error InvalidExitFeeBps()",
+  "error InvalidFeeVault()",
+  "error InvalidLTV()",
+  "error InvalidLiquidationFee()",
+  "error InvalidPriceFeed()",
+  "error NoPermission()",
+  "error PositionAlreadyMatured()",
+  "error PriceFeedIsStale(address priceFeed, uint256 updatedAt, uint256 currentTime)",
+  "error ReachCollateralRisk()",
+  "error RenounceOwnershipDisabled()",
+  "error RepayAmountExceedsDebt()",
+  "error TokenNotExists()",
+  "error TooManyBorrowConfigs()",
+  "error TooManyPositions()",
+]);
+
+export const factoryAbi = parseAbi([
+  "function createSpineVault(address owner, address asset, string name, string symbol, (address priceFeed, uint32 heartbeat) debtTokenPriceFeed, uint256 maxDelay) returns (address)",
+  "function managerController() view returns (address)",
+  "event SpineVaultCreated(address spineVaultAddress)",
+]);
+export const feedAbi = parseAbi([
+  "function decimals() view returns (uint8)",
+  "function description() view returns (string)",
+  "function latestRoundData() view returns (uint80, int256 answer, uint256, uint256 updatedAt, uint80)",
+]);
+const managerAbi = parseAbi(["function isManager(address account) view returns (bool)"]);
+
+// ---- types ----
+export type Token = { address: Address; symbol: string; name: string; decimals: number; icon?: string };
+export type Feed = { address: Address; heartbeat: number; price?: number; updatedAt?: number; description?: string };
+export type Collateral = { token: Token; lltv: number; ltv: number; softLltv: number; liqPenalty: number; borrowLimit: bigint; feed: Feed };
+export type Offer = { collateral: Address; maturity: number; rate: number; earlyExit: number; grace: number; limit: bigint; min: bigint; borrowed: bigint };
+export type Market = { key: string; collateral: Collateral; maturity: number; offers: Offer[] };
+export type SubVault = { address: Address; name: string; symbol: string; weight: number; active: boolean; assets: bigint; liquidity?: bigint; apy?: number; provider?: string; url?: string };
+export type Which = "vault" | "controller";
+export type Position = { collateral: Address; maturity: number; rate: number; earlyExit: number; debt: bigint };
+export type Backend = {
+  vaults: { address: Address; name: string; symbol: string; curator?: { name: string; logoUrl?: string; websiteUrl?: string } }[];
+  subVaults: { address: Address; name: string; apy?: number; url?: string; provider?: { name?: string } }[];
+  tokens: { address: Address; symbol: string; displayName: string; iconUrl?: string; decimals: number }[];
+};
+export type Vault = {
+  address: Address;
+  controller: Address;
+  name: string;
+  symbol: string;
+  decimals: number;
+  asset: Token;
+  curator?: { name: string; logoUrl?: string };
+  listed: boolean;
+  owner: Address;
+  controllerOwner: Address;
+  ownerIsContract: boolean;
+  managers: Address;
+  totalAssets: bigint;
+  totalSupply: bigint;
+  sharePrice: number;
+  totalDebt: bigint;
+  available: bigint;
+  depositCap: bigint;
+  maxDeposit: bigint;
+  perfFee: { bps: number; to: Address };
+  mgtFee: { bps: number; to: Address };
+  ctrlMgtFee: { bps: number; to: Address };
+  earlyExitTo: Address;
+  softLiqDelay: number;
+  maxDelay: number;
+  paused: boolean;
+  controllerPaused: boolean;
+  badDebt: bigint;
+  debtFeed: Feed;
+  subVaults: SubVault[];
+  collaterals: Collateral[];
+  markets: Market[];
+  /** seconds, by `${which}:${functionName}` */
+  delays: Record<string, number>;
+  windows: Record<string, number>;
+  readAt: number;
+};
+
+// ---- timelocks ----
+export type LockGroup = "Fees" | "Risk" | "Offers" | "Governance";
+export const LOCKS: { which: Which; fn: string; label: string; group: LockGroup; suggested: number }[] = [
+  { which: "vault", fn: "setPerfFee", label: "Performance fee", group: "Fees", suggested: 604800 },
+  { which: "vault", fn: "setMgtFee", label: "Management fee", group: "Fees", suggested: 604800 },
+  { which: "controller", fn: "setMgtFee", label: "Management fee (controller)", group: "Fees", suggested: 604800 },
+  { which: "controller", fn: "setEarlyExitFeeVault", label: "Early exit fee receiver", group: "Fees", suggested: 604800 },
+  { which: "vault", fn: "setDepositCap", label: "Deposit cap", group: "Risk", suggested: 0 },
+  { which: "vault", fn: "addSubVault", label: "Add destination", group: "Risk", suggested: 259200 },
+  { which: "vault", fn: "setSubVaultWeight", label: "Destination weight", group: "Risk", suggested: 0 },
+  { which: "vault", fn: "setSubVaultStatus", label: "Destination on or off", group: "Risk", suggested: 0 },
+  { which: "vault", fn: "removeSubVault", label: "Remove destination", group: "Risk", suggested: 0 },
+  { which: "vault", fn: "withdrawRewardTokens", label: "Withdraw reward tokens", group: "Risk", suggested: 0 },
+  { which: "controller", fn: "setCollateral", label: "Collateral rules", group: "Risk", suggested: 259200 },
+  { which: "controller", fn: "disableCollateral", label: "Disable collateral", group: "Risk", suggested: 0 },
+  { which: "controller", fn: "setDebtTokenPriceFeed", label: "Deposit asset price feed", group: "Risk", suggested: 259200 },
+  { which: "controller", fn: "setSoftLiqDelay", label: "Soft liquidation delay", group: "Risk", suggested: 0 },
+  { which: "controller", fn: "addBorrowConfigs", label: "Add offers", group: "Offers", suggested: 3600 },
+  { which: "controller", fn: "setBorrowConfig", label: "Change an offer", group: "Offers", suggested: 3600 },
+  { which: "controller", fn: "removeBorrowConfig", label: "Remove an offer", group: "Offers", suggested: 0 },
+  { which: "vault", fn: "transferOwnership", label: "Vault ownership", group: "Governance", suggested: 604800 },
+  { which: "controller", fn: "transferOwnership", label: "Controller ownership", group: "Governance", suggested: 604800 },
+  { which: "vault", fn: "increaseTimelock", label: "Raise a delay (vault)", group: "Governance", suggested: 0 },
+  { which: "controller", fn: "increaseTimelock", label: "Raise a delay (controller)", group: "Governance", suggested: 0 },
+];
+export const abiOf = (w: Which): Abi => (w === "vault" ? vaultAbi : controllerAbi) as Abi;
+export const selectorOf = (w: Which, fn: string): Hex => {
+  const item = abiOf(w).find((x) => x.type === "function" && x.name === fn);
+  if (!item || item.type !== "function") throw new Error(`Unknown function ${fn}`);
+  return toFunctionSelector(item);
+};
+export const encode = (w: Which, fn: string, args: readonly unknown[]): Hex => encodeFunctionData({ abi: abiOf(w), functionName: fn, args });
+
+export type Call = { to: Address; data: Hex; label: string; note?: string; which?: Which; inner?: Hex };
+/**
+ * The transaction a setting change needs: the call itself when it has no delay, otherwise
+ * `submit(call)`. decreaseTimelock waits out the delay of the function it lowers.
+ */
+export function changeCall(v: Vault, which: Which, fn: string, args: readonly unknown[], label: string): Call {
+  const data = encode(which, fn, args);
+  const to = which === "vault" ? v.address : v.controller;
+  const delay = delayFor(v, which, fn, args);
+  if (!delay) return { to, data, label, which };
+  return { to, data: encodeFunctionData({ abi: abiOf(which), functionName: "submit", args: [data] }), label: `Submit: ${label}`, note: `Can be executed after ${span(delay)}`, which, inner: data };
+}
+export function delayFor(v: Vault, which: Which, fn: string, args: readonly unknown[]): number {
+  if (fn !== "decreaseTimelock") return v.delays[`${which}:${fn}`] ?? 0;
+  const target = LOCKS.find((l) => l.which === which && selectorOf(which, l.fn) === args[0]);
+  return target ? (v.delays[`${which}:${target.fn}`] ?? 0) : 0;
+}
+/** Pending changes are stored under keccak256(abi.encode(data, submitter)). */
+export const lockKey = (data: Hex, by: Address): Hex => keccak256(encodeAbiParameters([{ type: "bytes" }, { type: "address" }], [data, by]));
+
+export function describeCall(which: Which, data: Hex, v?: Vault): { fn: string; title: string; detail: string } {
+  try {
+    const d = decodeFunctionData({ abi: abiOf(which), data });
+    const lock = LOCKS.find((l) => l.which === which && l.fn === d.functionName);
+    const sel = (h: unknown) => LOCKS.find((l) => l.which === which && selectorOf(which, l.fn) === h)?.label ?? String(h);
+    const amt = (x: unknown) => (v ? `${units(x as bigint, v.asset.decimals).toLocaleString("en-US")} ${v.asset.symbol}` : String(x));
+    const a = d.args as unknown as Record<string, unknown>[] & unknown[];
+    let detail = "";
+    if (/Timelock$/.test(d.functionName)) detail = `${sel(a[0])} → ${span(Number(a[1]))}`;
+    else if (/Fee$/.test(d.functionName)) detail = `${Number(a[0].feeBps) / 100}% to ${short(a[0].vault as string)}`;
+    else if (d.functionName === "setDepositCap") detail = amt(a[0]);
+    else if (d.functionName === "setBorrowConfig") detail = `${Number(a[0].interestRate) / 100}% offer, limit ${amt(a[0].borrowLimit)}`;
+    else if (d.functionName === "addBorrowConfigs") detail = (a[0] as unknown as Record<string, unknown>[]).map((c) => `${Number(c.interestRate) / 100}%: ${amt(c.borrowLimit)}`).join(", ");
+    else if (d.functionName === "setCollateral") {
+      const c = a[1] as Record<string, unknown>;
+      detail = `${short(String(a[0]))}: max ${Number(c.ltv) / 100}%, soft ${Number(c.softLltv) / 100}%, liquidation ${Number(c.lltv) / 100}%`;
+    } else if (d.functionName === "addSubVault") detail = `${short(String(a[0].vault))}, weight ${a[0].weight}`;
+    else detail = a.map((x) => (typeof x === "string" ? short(x) : typeof x === "object" ? "" : String(x))).filter(Boolean).join(", ");
+    return { fn: d.functionName, title: lock?.label ?? d.functionName, detail };
+  } catch {
+    return { fn: "unknown", title: "Unknown change", detail: data.slice(0, 10) };
+  }
+}
+
+// ---- maths ----
+export const units = (x: bigint, d: number) => Number(x) / 10 ** d;
+export const short = (a?: string) => (a && a.startsWith("0x") && a.length === 42 ? `${a.slice(0, 6)}…${a.slice(-4)}` : (a ?? "—"));
+export const span = (s: number): string => {
+  if (!s) return "No delay";
+  const f = (n: number, u: string) => `${+n.toFixed(1)} ${u}${n === 1 ? "" : "s"}`;
+  return s >= 86400 ? f(s / 86400, "day") : s >= 3600 ? f(s / 3600, "hour") : s >= 60 ? f(s / 60, "minute") : f(s, "second");
+};
+const left = (maturity: number, now: number) => BigInt(Math.max(0, maturity - now));
+/** Owed at maturity for `principal` borrowed now, rounded up. */
+export const owedAtMaturity = (principal: bigint, rate: number, maturity: number, now: number) => {
+  const d = BPS * YEAR;
+  return (principal * (d + BigInt(rate) * left(maturity, now)) + d - BigInt(1)) / d;
+};
+/** What `debt` (owed at maturity) costs to repay today, rounded up. */
+export const presentValue = (debt: bigint, rate: number, maturity: number, now: number) => {
+  const d = BPS * YEAR;
+  const q = d + BigInt(Math.max(0, rate)) * left(maturity, now);
+  return (debt * d + q - BigInt(1)) / q;
+};
+/** Most principal that fits in an offer's remaining room (limits count the amount owed at maturity). */
+export const roomFor = (o: Offer, now: number) => {
+  const room = o.limit > o.borrowed ? o.limit - o.borrowed : Z;
+  const d = BPS * YEAR;
+  return (room * d) / (d + BigInt(o.rate) * left(o.maturity, now));
+};
+/** Fills the cheapest offers first. */
+export function splitBorrow(offers: Offer[], want: bigint, now: number): { parts: { offer: Offer; amount: bigint }[]; short: bigint } {
+  let rest = want;
+  const parts: { offer: Offer; amount: bigint }[] = [];
+  for (const o of [...offers].sort((a, b) => a.rate - b.rate)) {
+    if (rest <= Z) break;
+    const room = roomFor(o, now);
+    const take = room < rest ? room : rest;
+    if (take <= Z || take < o.min) continue;
+    parts.push({ offer: o, amount: take });
+    rest -= take;
+  }
+  return { parts, short: rest > Z ? rest : Z };
+}
+export const minOf = (...xs: bigint[]) => xs.reduce((a, b) => (b < a ? b : a));
+
+// ---- reads ----
+type Q = { address: Address; abi: Abi | readonly unknown[]; functionName: string; args?: readonly unknown[] };
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export async function many(client: PublicClient, qs: Q[]): Promise<any[]> {
+  if (!qs.length) return [];
+  if (NO_MULTICALL) return Promise.all(qs.map((q) => client.readContract(q as any).catch(() => undefined)));
+  const r = await client.multicall({ contracts: qs as any, allowFailure: true });
+  return r.map((x: any) => (x.status === "success" ? x.result : undefined));
+}
+
+export async function readFeeds(client: PublicClient, feeds: { address: Address; heartbeat: number }[]): Promise<Feed[]> {
+  const r = await many(client, feeds.flatMap((f) => ["decimals", "latestRoundData", "description"].map((functionName) => ({ address: f.address, abi: feedAbi, functionName }))));
+  return feeds.map((f, i) => {
+    const [dec, round, description] = r.slice(i * 3, i * 3 + 3);
+    return { ...f, description, price: round && dec !== undefined ? Number(round[1]) / 10 ** Number(dec) : undefined, updatedAt: round ? Number(round[3]) : undefined };
+  });
+}
+export const feedStale = (f: Feed, now: number) => !f.updatedAt || now - f.updatedAt > f.heartbeat;
+
+export async function readTokens(client: PublicClient, addrs: Address[], backend?: Backend): Promise<Record<string, Token>> {
+  const list = [...new Set(addrs.map((a) => a.toLowerCase()))] as Address[];
+  const r = await many(client, list.flatMap((address) => ["symbol", "name", "decimals"].map((functionName) => ({ address, abi: erc20Abi, functionName }))));
+  return Object.fromEntries(
+    list.map((address, i) => {
+      const b = backend?.tokens.find((t) => t.address.toLowerCase() === address);
+      const [symbol, name, decimals] = r.slice(i * 3, i * 3 + 3);
+      return [address, { address, symbol: symbol ?? b?.symbol ?? "?", name: name ?? b?.displayName ?? "", decimals: Number(decimals ?? b?.decimals ?? 18), icon: b?.iconUrl }];
+    }),
+  );
+}
+
+export async function readVault(client: PublicClient, address: Address, backend: Backend, extraCollaterals: Address[] = []): Promise<Vault> {
+  const V = (functionName: string, args?: readonly unknown[]): Q => ({ address, abi: vaultAbi, functionName, args });
+  const [name, symbol, decimals, asset, controller] = await many(client, ["name", "symbol", "decimals", "asset", "borrowController"].map((f) => V(f)));
+  if (!asset || !controller || isAddressEqual(controller, zeroAddress)) throw new Error("This address is not a Spine vault on Monad");
+  const C = (functionName: string, args?: readonly unknown[]): Q => ({ address: controller, abi: controllerAbi, functionName, args });
+  const one = BigInt(10) ** BigInt(decimals);
+  const lockQs = LOCKS.flatMap((l) => {
+    const args = [selectorOf(l.which, l.fn)];
+    return ["timelock", "timelockWindow"].map((f) => (l.which === "vault" ? V(f, args) : C(f, args)));
+  });
+  const head = [
+    V("owner"), V("managerController"), V("totalAssets"), V("totalSupply"), V("convertToAssets", [one]), V("depositCap"), V("maxDeposit", [zeroAddress]), V("perfFee"), V("mgtFee"), V("maxDelay"), V("paused"), V("subVaultsLength"),
+    C("owner"), C("totalDebt"), C("configCount"), C("mgtFee"), C("earlyExitFeeVault"), C("softLiqDelay"), C("paused"), C("badDebtInfo"), C("debtTokenPriceFeed"),
+  ];
+  const r = await many(client, [...head, ...lockQs]);
+  const [owner, managers, totalAssets, totalSupply, perShare, depositCap, maxDeposit, perfFee, mgtFee, maxDelay, paused, subN, cOwner, totalDebt, cfgN, cMgt, exitTo, softDelay, cPaused, badDebt, debtFeed] = r;
+  const locks = r.slice(head.length);
+  const delays: Record<string, number> = {};
+  const windows: Record<string, number> = {};
+  LOCKS.forEach((l, i) => {
+    delays[`${l.which}:${l.fn}`] = Number(locks[i * 2] ?? Z);
+    windows[`${l.which}:${l.fn}`] = Number(locks[i * 2 + 1] ?? Z);
+  });
+
+  const nSub = Number(subN ?? Z), nCfg = Number(cfgN ?? Z);
+  const lists = await many(client, [...Array.from({ length: nSub }, (_, i) => V("subVaults", [BigInt(i)])), ...Array.from({ length: nCfg }, (_, i) => C("borrowConfigs", [BigInt(i)]))]);
+  const subs = lists.slice(0, nSub).filter(Boolean) as [Address, bigint, boolean][];
+  const offers: Offer[] = lists.slice(nSub).filter(Boolean).map((c: any) => ({ collateral: c[0], maturity: Number(c[1]), rate: Number(c[2]), earlyExit: Number(c[3]), grace: Number(c[4]), limit: c[5], min: c[6], borrowed: c[7] }));
+
+  // The controller cannot list its collateral, so check every token we know about.
+  const candidates = [...new Set([...offers.map((o) => o.collateral), ...extraCollaterals, ...backend.tokens.map((t) => t.address)].map((a) => a.toLowerCase()))].filter((a) => a !== asset.toLowerCase()) as Address[];
+  const infos = await many(client, candidates.map((c) => C("collateralInfo", [c])));
+  const live = candidates.map((c, i) => ({ c, x: infos[i] as any })).filter(({ c, x }) => x && (Number(x[1]) > 0 || offers.some((o) => o.collateral.toLowerCase() === c)));
+  const [tokens, feeds, subInfo, code] = await Promise.all([
+    readTokens(client, [asset, ...live.map((l) => l.c)], backend),
+    readFeeds(client, [{ address: debtFeed?.[0] ?? zeroAddress, heartbeat: Number(debtFeed?.[1] ?? 0) }, ...live.map((l) => ({ address: l.x[5].priceFeed as Address, heartbeat: Number(l.x[5].heartbeat) }))]),
+    many(client, subs.flatMap(([s]) => [
+      { address: s, abi: vaultAbi, functionName: "name" },
+      { address: s, abi: vaultAbi, functionName: "symbol" },
+      { address: s, abi: vaultAbi, functionName: "balanceOf", args: [address] },
+      { address: s, abi: vaultAbi, functionName: "maxWithdraw", args: [address] },
+    ])),
+    owner ? client.getCode({ address: owner }).catch(() => undefined) : undefined,
+  ]);
+  const held = await many(client, subs.map(([s], i) => ({ address: s, abi: vaultAbi, functionName: "convertToAssets", args: [subInfo[i * 4 + 2] ?? Z] })));
+  const collaterals: Collateral[] = live.map(({ c, x }, i) => ({ token: tokens[c], lltv: Number(x[0]), ltv: Number(x[1]), softLltv: Number(x[2]), liqPenalty: Number(x[3]), borrowLimit: x[4], feed: feeds[i + 1] }));
+  const markets = new Map<string, Market>();
+  for (const o of offers) {
+    const collateral = collaterals.find((c) => c.token.address.toLowerCase() === o.collateral.toLowerCase());
+    if (!collateral) continue;
+    const key = `${o.collateral.toLowerCase()}-${o.maturity}`;
+    if (!markets.has(key)) markets.set(key, { key, collateral, maturity: o.maturity, offers: [] });
+    markets.get(key)!.offers.push(o);
+  }
+  const b = backend.vaults.find((x) => x.address.toLowerCase() === address.toLowerCase());
+  const fee = (f: any) => ({ bps: Number(f?.[0] ?? 0), to: (f?.[1] ?? zeroAddress) as Address });
+  const ta = (totalAssets ?? Z) as bigint, td = (totalDebt ?? Z) as bigint;
+  return {
+    address, controller, name, symbol, decimals: Number(decimals), asset: tokens[asset.toLowerCase()], curator: b?.curator, listed: Boolean(b),
+    owner, controllerOwner: cOwner, ownerIsContract: Boolean(code && code !== "0x"), managers,
+    totalAssets: ta, totalSupply: totalSupply ?? Z, sharePrice: units(perShare ?? Z, tokens[asset.toLowerCase()].decimals), totalDebt: td, available: ta > td ? ta - td : Z,
+    depositCap: depositCap ?? Z, maxDeposit: maxDeposit ?? Z, perfFee: fee(perfFee), mgtFee: fee(mgtFee), ctrlMgtFee: fee(cMgt), earlyExitTo: exitTo ?? zeroAddress,
+    softLiqDelay: Number(softDelay ?? Z), maxDelay: Number(maxDelay ?? Z), paused: Boolean(paused), controllerPaused: Boolean(cPaused),
+    badDebt: badDebt ? (badDebt[0] as bigint) - (badDebt[1] as bigint) : Z, debtFeed: feeds[0],
+    subVaults: subs.map(([s, weight, active], i) => {
+      const m = backend.subVaults.find((x) => x.address.toLowerCase() === s.toLowerCase());
+      return { address: s, weight: Number(weight), active, name: m?.name ?? subInfo[i * 4] ?? short(s), symbol: subInfo[i * 4 + 1] ?? "", assets: (held[i] ?? Z) as bigint, liquidity: subInfo[i * 4 + 3], apy: m?.apy, provider: m?.provider?.name, url: m?.url };
+    }),
+    collaterals,
+    markets: [...markets.values()].map((m) => ({ ...m, offers: m.offers.sort((x, y) => x.rate - y.rate) })).sort((x, y) => x.maturity - y.maturity),
+    delays, windows, readAt: Math.floor(Date.now() / 1000),
+  };
+}
+
+export type Account = { address: Address; asset: bigint; shares: bigint; shareValue: bigint; maxRedeem: bigint; assetAllowance: bigint; ctrlAllowance: bigint; collateral: Record<string, { wallet: bigint; deposited: bigint; allowance: bigint }>; positions: Position[]; isManager: boolean };
+export async function readAccount(client: PublicClient, v: Vault, user: Address): Promise<Account> {
+  const cs = v.collaterals.map((c) => c.token.address);
+  const E = (address: Address, functionName: string, args: readonly unknown[]): Q => ({ address, abi: erc20Abi, functionName, args });
+  const r = await many(client, [
+    E(v.asset.address, "balanceOf", [user]), E(v.address, "balanceOf", [user]),
+    { address: v.address, abi: vaultAbi, functionName: "maxRedeem", args: [user] },
+    E(v.asset.address, "allowance", [user, v.address]), E(v.asset.address, "allowance", [user, v.controller]),
+    { address: v.managers, abi: managerAbi, functionName: "isManager", args: [user] },
+    ...cs.flatMap((c) => [
+      E(c, "balanceOf", [user]), E(c, "allowance", [user, v.controller]),
+      { address: v.controller, abi: controllerAbi, functionName: "collateralBalance", args: [user, c] },
+      { address: v.controller, abi: controllerAbi, functionName: "positionCount", args: [user, c] },
+    ]),
+  ]);
+  const shares = (r[1] ?? Z) as bigint;
+  const idx = cs.flatMap((c, i) => Array.from({ length: Number(r[6 + i * 4 + 3] ?? 0) }, (_, k) => ({ c, k })));
+  const extra: any[] = await many(client, [
+    { address: v.address, abi: vaultAbi, functionName: "convertToAssets", args: [shares] },
+    ...idx.map(({ c, k }) => ({ address: v.controller, abi: controllerAbi, functionName: "positionsOf", args: [user, c, BigInt(k)] })),
+  ]);
+  return {
+    address: user, asset: r[0] ?? Z, shares, shareValue: (extra[0] ?? Z) as bigint, maxRedeem: r[2] ?? Z, assetAllowance: r[3] ?? Z, ctrlAllowance: r[4] ?? Z, isManager: Boolean(r[5]),
+    collateral: Object.fromEntries(cs.map((c, i) => [c.toLowerCase(), { wallet: r[6 + i * 4] ?? Z, allowance: r[6 + i * 4 + 1] ?? Z, deposited: r[6 + i * 4 + 2] ?? Z }])),
+    positions: idx.map(({ c }, i) => ({ c, p: extra[i + 1] })).filter(({ p }) => p && p[3] > Z).map(({ c, p }) => ({ collateral: c, maturity: Number(p[0]), rate: Number(p[1]), earlyExit: Number(p[2]), debt: p[3] })),
+  };
+}
+/** Debt today, collateral value and LTV for one collateral of an account. */
+export function health(v: Vault, a: Account, c: Collateral, now: number, addDebt = Z, addCollateral = Z) {
+  const debt = a.positions.filter((p) => p.collateral.toLowerCase() === c.token.address.toLowerCase()).reduce((s, p) => s + presentValue(p.debt, p.rate, p.maturity, now), Z) + addDebt;
+  const coll = (a.collateral[c.token.address.toLowerCase()]?.deposited ?? Z) + addCollateral;
+  const debtUsd = units(debt, v.asset.decimals) * (v.debtFeed.price ?? 0), collUsd = units(coll, c.token.decimals) * (c.feed.price ?? 0);
+  return { debt, coll, debtUsd, collUsd, ltv: debtUsd === 0 ? 0 : collUsd > 0 ? debtUsd / collUsd : Infinity };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */

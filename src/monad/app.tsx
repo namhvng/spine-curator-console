@@ -1,0 +1,395 @@
+"use client";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Address, Hex, PublicClient } from "viem";
+import { BaseError, decodeErrorResult, isAddress, isAddressEqual } from "viem";
+import { WagmiProvider, createConfig, createStorage, http, useAccount, useConnect, useDisconnect, usePublicClient, useSwitchChain, useWalletClient } from "wagmi";
+import { injected } from "wagmi/connectors";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { SpineMark } from "@/components/spine/Header";
+import { chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which } from "./core";
+
+// ---- wallet connection: its own wagmi setup, so the RISE site's login is left alone ----
+const config = createConfig({
+  chains: [chain],
+  connectors: [injected({ shimDisconnect: true })],
+  transports: { [chain.id]: http(MONAD_RPC, { batch: { batchSize: 20 }, retryCount: 4, retryDelay: 400 }) },
+  storage: createStorage({ key: "spine-monad", storage: typeof window === "undefined" ? undefined : window.localStorage }),
+  ssr: true,
+});
+
+export function MonadApp({ children }: { children: ReactNode }) {
+  const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1, staleTime: 15_000 } } }));
+  return (
+    <WagmiProvider config={config}>
+      <QueryClientProvider client={qc}>
+        <div className="monad">
+          <MonadHeader />
+          {children}
+          <Tray />
+        </div>
+      </QueryClientProvider>
+    </WagmiProvider>
+  );
+}
+
+const NAV: [string, string, string[]][] = [
+  ["/monad", "Earn", ["/monad/lend"]],
+  ["/monad/borrow", "Borrow", []],
+  ["/monad/portfolio", "Portfolio", []],
+  ["/monad/liquidation", "Liquidation", []],
+  ["/monad/vaults", "Vaults", []],
+  ["/monad/launch", "Launch", []],
+];
+
+export const MonadMark = ({ z = 16 }: { z?: number }) => (
+  // eslint-disable-next-line @next/next/no-img-element
+  <img src="/logos/monad.svg" width={z} height={z} alt="" aria-hidden="true" />
+);
+
+function MonadHeader() {
+  const path = usePathname();
+  const [mounted, setMounted] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [dark, setDark] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setMounted(true);
+    setDark(document.documentElement.style.colorScheme === "dark");
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("click", h);
+    return () => document.removeEventListener("click", h);
+  }, []);
+  const { address, isConnected, chainId } = useAccount();
+  const { connect, connectors, isPending } = useConnect();
+  const { disconnect } = useDisconnect();
+  const { switchChain } = useSwitchChain();
+  const wallets = connectors.length > 1 ? connectors.filter((c) => c.id !== "injected") : connectors;
+  const flip = () => {
+    const next = dark ? "light" : "dark";
+    document.documentElement.style.colorScheme = next;
+    try {
+      localStorage.setItem("spine-theme", next);
+    } catch {
+      /* storage off */
+    }
+    setDark(!dark);
+  };
+  return (
+    <header className="hd wrap">
+      <Link className="logo" href="/monad"><SpineMark />Spine Monad</Link>
+      <nav className="pills" aria-label="Pages">
+        {NAV.map(([href, label, also]) => (
+          <Link key={href} href={href} className={(href === "/monad" ? path === href : path.startsWith(href)) || also.some((a) => path.startsWith(a)) ? "on" : ""}>{label}</Link>
+        ))}
+      </nav>
+      <button className="thm" onClick={flip} aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}>{dark ? "☀" : "☾"}</button>
+      <div className="acct" ref={ref}>
+        {mounted && isConnected && chainId !== chain.id ? (
+          <button className="acctBtn" onClick={() => switchChain({ chainId: chain.id })}>Switch to Monad</button>
+        ) : (
+          <button className="acctBtn" disabled={isPending} onClick={() => (mounted && !isConnected && wallets.length === 1 ? connect({ connector: wallets[0], chainId: chain.id }) : setOpen((o) => !o))}>
+            <MonadMark />{mounted && isConnected ? short(address) : isPending ? "Connecting…" : "Connect wallet"}
+          </button>
+        )}
+        {open && (
+          <div className="pop">
+            {isConnected ? (
+              <>
+                <button className="a" onClick={() => navigator.clipboard.writeText(address ?? "")}><span>Copy address</span><span className="mute">{short(address)}</span></button>
+                <button className="a" onClick={() => { disconnect(); setOpen(false); }}><span>Disconnect</span></button>
+              </>
+            ) : (
+              wallets.map((c) => <button key={c.uid} className="a" onClick={() => { connect({ connector: c, chainId: chain.id }); setOpen(false); }}><span>{c.name}</span></button>)
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}
+
+// ---- saved in this browser: opened vaults, queued changes, submitted timelocks ----
+export type Sent = { vault: Address; which: Which; data: Hex; by: Address; at: number };
+type Store = {
+  opened: Address[];
+  tokens: Address[];
+  tray: Call[];
+  sent: Sent[];
+  open: (a: Address) => void;
+  track: (a: Address) => void;
+  add: (c: Call | Call[]) => void;
+  drop: (i: number) => void;
+  clear: () => void;
+  record: (s: Sent) => void;
+};
+const has = (l: Address[], a: Address) => l.some((x) => isAddressEqual(x, a));
+export const useMonad = create<Store>()(
+  persist(
+    (set) => ({
+      opened: [], tokens: [], tray: [], sent: [],
+      open: (a) => set((s) => (has(s.opened, a) ? s : { opened: [...s.opened, a] })),
+      track: (a) => set((s) => (has(s.tokens, a) ? s : { tokens: [...s.tokens, a] })),
+      add: (c) => set((s) => ({ tray: [...s.tray, ...(Array.isArray(c) ? c : [c])] })),
+      drop: (i) => set((s) => ({ tray: s.tray.filter((_, j) => j !== i) })),
+      clear: () => set({ tray: [] }),
+      record: (x) => set((s) => ({ sent: [...s.sent.filter((y) => !(y.data === x.data && y.by === x.by && y.vault === x.vault)), x] })),
+    }),
+    { name: "spine-monad-v1" },
+  ),
+);
+
+// ---- data ----
+export const fetchJson = async <T,>(url: string): Promise<T> => {
+  const r = await fetch(url);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error ?? `Request failed (${r.status})`);
+  return j as T;
+};
+export const indexer = <T,>(kind: string, address = "") => fetchJson<T>(`/monad/api/indexer?kind=${kind}&address=${address}`);
+export const useClient = () => usePublicClient({ chainId: chain.id }) as PublicClient;
+const EMPTY: Backend = { vaults: [], subVaults: [], tokens: [] };
+export const useBackend = () => useQuery({ queryKey: ["backend"], queryFn: () => fetchJson<Backend>("/monad/api/spine?kind=lists").catch(() => EMPTY), staleTime: 60_000 });
+
+async function load(client: PublicClient, a: Address, backend: Backend, tokens: Address[]) {
+  // The indexer knows collateral that has no market yet; the page still works without it.
+  const probe = await client.readContract({ address: a, abi: vaultAbi, functionName: "borrowController" }).catch(() => undefined);
+  const seen = probe ? await indexer<{ collateralSets: { collateralToken: Address }[] }>("collaterals", probe).catch(() => ({ collateralSets: [] })) : { collateralSets: [] };
+  return readVault(client, a, backend, [...tokens, ...(seen.collateralSets ?? []).map((c) => c.collateralToken)]);
+}
+export function useVault(address?: string) {
+  const client = useClient();
+  const { data: backend } = useBackend();
+  const tokens = useMonad((s) => s.tokens);
+  const ok = Boolean(address && isAddress(address));
+  return useQuery({ queryKey: ["vault", address?.toLowerCase(), tokens.length], enabled: Boolean(ok && backend), refetchInterval: 30_000, queryFn: () => load(client, address as Address, backend!, tokens) });
+}
+/** Vaults Spine lists, those opened in this browser and, for curators, every vault the factory made. */
+export function useVaults(all = false) {
+  const client = useClient();
+  const { data: backend } = useBackend();
+  const { opened, tokens } = useMonad();
+  return useQuery({
+    queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend), refetchInterval: 60_000,
+    queryFn: async () => {
+      const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
+      const list = [...new Set([...backend!.vaults.map((v) => v.address), ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
+      const r = await Promise.allSettled(list.map((a) => load(client, a, backend!, tokens)));
+      return { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
+    },
+  });
+}
+export function useMe(v?: Vault) {
+  const client = useClient();
+  const { address } = useAccount();
+  return useQuery({ queryKey: ["me", v?.address, address, v?.readAt], enabled: Boolean(v && address), placeholderData: (p) => p, queryFn: () => readAccount(client, v!, address!) });
+}
+export type HistoryRow = { timestamp: number; apy: number; sharePrice: number; totalDeposits: number; totalBorrowed: number };
+export const useHistory = (a?: string, unit: "day" | "hour" = "day") =>
+  useQuery({ queryKey: ["history", a, unit], enabled: Boolean(a), staleTime: 300_000, queryFn: async () => (await fetchJson<{ rows: HistoryRow[] }>(`/monad/api/spine?kind=history&unit=${unit}&address=${a}`)).rows.sort((x, y) => x.timestamp - y.timestamp) });
+export function useNow(every = 15) {
+  const [t, set] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const i = setInterval(() => set(Math.floor(Date.now() / 1000)), every * 1000);
+    return () => clearInterval(i);
+  }, [every]);
+  return t;
+}
+
+// ---- sending ----
+const PLAIN: Record<string, string> = {
+  OwnableUnauthorizedAccount: "Only the vault owner can do this",
+  NotManager: "Only the owner or one of Spine's managers can do this",
+  TimelockNotReady: "The delay has not passed yet",
+  TimelockExpired: "The time to execute this change has passed. Submit it again",
+  DataNotTimelocked: "No matching pending change for this wallet. The wallet that submitted it must execute it",
+  TimelockAlreadySubmitted: "This change is already pending",
+  NewDurationExceedsMaximumAllowedDelay: "Longer than the max delay set when the vault was created",
+  NewDurationMustBeGreater: "The new delay must be longer than the current one",
+  PriceFeedIsStale: "The price feed is out of date",
+  ReachCollateralRisk: "This would go over the max LTV",
+  ExceedBorrowLimit: "The offer or the collateral limit is full",
+  InsufficientSubVaultLiquidity: "The vaults holding the idle money cannot pay this out right now",
+  InvalidLTV: "The LTV levels are not valid. Use max below soft below liquidation",
+  InvalidEarlyExitPenalty: "The early exit penalty must be lower than the rate",
+  CannotRemoveConfigWithActiveBorrows: "There are still loans on this offer. Set its limit to zero instead",
+  EnforcedPause: "This contract is paused",
+  AssetMismatch: "That vault uses a different asset",
+  ERC4626ExceededMaxDeposit: "Over the vault's deposit cap",
+};
+export function txError(e: unknown): string {
+  if (e instanceof BaseError) {
+    const raw = e.walk((x) => typeof (x as { data?: unknown }).data === "string") as { data?: Hex } | null;
+    if (raw?.data && raw.data.length >= 10)
+      for (const abi of [vaultAbi, controllerAbi]) {
+        try {
+          const n = decodeErrorResult({ abi, data: raw.data }).errorName as string;
+          return PLAIN[n] ?? n;
+        } catch {
+          /* next */
+        }
+      }
+    return e.shortMessage;
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+export type Run = { label: string; to: Address; data: Hex };
+type S = "todo" | "now" | "done" | "fail";
+/** Checks each transaction, sends it from the connected wallet and waits for it, in order. */
+export function useRun() {
+  const client = useClient();
+  const { address } = useAccount();
+  const { data: wallet } = useWalletClient();
+  const qc = useQueryClient();
+  const [steps, setSteps] = useState<Run[]>([]);
+  const [state, setState] = useState<S[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (list: Run[], onDone?: (i: number, hash: Hex) => void) => {
+    if (!wallet || !address || busy) return false;
+    setSteps(list); setState(list.map(() => "todo")); setError(""); setBusy(true);
+    const mark = (i: number, s: S) => setState((x) => x.map((y, j) => (j === i ? s : y)));
+    let ok = true;
+    for (let i = 0; i < list.length && ok; i++) {
+      mark(i, "now");
+      try {
+        const tx = { account: address, to: list[i].to, data: list[i].data };
+        // A node can lag a block behind the previous step, so later steps get a few tries.
+        let gas: bigint | undefined;
+        for (let n = 0; gas === undefined; n++) {
+          try {
+            gas = await client.estimateGas(tx);
+          } catch (e) {
+            if (i === 0 || n >= 4) throw e;
+            await new Promise((r) => setTimeout(r, 1200));
+          }
+        }
+        // Monad charges the whole gas limit, so keep the margin small.
+        const hash = await wallet.sendTransaction({ ...tx, chain, gas: (gas * BigInt(110)) / BigInt(100) });
+        const r = await client.waitForTransactionReceipt({ hash });
+        if (r.status !== "success") throw new Error("The transaction failed on chain");
+        mark(i, "done");
+        onDone?.(i, hash);
+      } catch (e) {
+        mark(i, "fail"); setError(txError(e)); ok = false;
+      }
+    }
+    setBusy(false);
+    qc.invalidateQueries();
+    return ok;
+  };
+  return { run, steps, state, error, busy };
+}
+export function Steps({ r }: { r: ReturnType<typeof useRun> }) {
+  if (!r.steps.length) return null;
+  return (
+    <>
+      <ul className="steps">
+        {r.steps.map((s, i) => <li key={i} className={r.state[i]}><span>{i + 1}. {s.label}</span><span>{{ done: "✓", fail: "✕", now: "Confirm in wallet…", todo: "" }[r.state[i]]}</span></li>)}
+      </ul>
+      {r.error && <div className="err">{r.error}</div>}
+    </>
+  );
+}
+export function useGate() {
+  const { isConnected, chainId } = useAccount();
+  const { connect, connectors } = useConnect();
+  const { switchChain } = useSwitchChain();
+  const [m, setM] = useState(false);
+  useEffect(() => setM(true), []);
+  if (!m || !isConnected) return { ready: false, label: "Connect wallet", act: () => connect({ connector: connectors[connectors.length - 1], chainId: chain.id }) };
+  if (chainId !== chain.id) return { ready: false, label: "Switch to Monad", act: () => switchChain({ chainId: chain.id }) };
+  return { ready: true, label: "", act: () => {} };
+}
+
+/** Curator changes collected across pages: check them, send them, or hand them to a Safe. */
+function Tray() {
+  const { tray, drop, clear, record } = useMonad();
+  const client = useClient();
+  const gate = useGate();
+  const { address } = useAccount();
+  const r = useRun();
+  const { data } = useVaults(true);
+  const [checks, setChecks] = useState<Record<number, string>>({});
+  const [msg, setMsg] = useState("");
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  useEffect(() => setChecks({}), [tray.length]);
+  const ownerOf = (to: Address) => data?.vaults.find((v) => isAddressEqual(v.address, to) || isAddressEqual(v.controller, to));
+  const owners = useMemo(() => [...new Set(tray.map((c) => { const v = ownerOf(c.to); return v ? (isAddressEqual(v.address, c.to) ? v.owner : v.controllerOwner) : undefined; }).filter(Boolean))] as Address[], [tray, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!mounted || !tray.length) return null;
+  const notOwner = address && owners.some((o) => !isAddressEqual(o, address));
+  const check = async () => {
+    setMsg("Checking…");
+    const out: Record<number, string> = {};
+    await Promise.all(tray.map(async (c, i) => {
+      const v = ownerOf(c.to);
+      const from = v ? (isAddressEqual(v.address, c.to) ? v.owner : v.controllerOwner) : address;
+      out[i] = await client.call({ account: from, to: c.to, data: c.data }).then(() => "ok", txError);
+    }));
+    setChecks(out);
+    setMsg("Checked as the owner, against the chain right now. A change that needs an earlier one can fail until that one is done.");
+  };
+  const send = async () => {
+    const list = [...tray];
+    let done = 0;
+    await r.run(list, (i) => {
+      const c = list[i], v = ownerOf(c.to);
+      if (c.inner && v && c.which && address) record({ vault: v.address, which: c.which, data: c.inner, by: address, at: Math.floor(Date.now() / 1000) });
+      done++;
+    });
+    for (let i = 0; i < done; i++) drop(0);
+    if (done === list.length) setMsg("");
+  };
+  const safeJson = () => {
+    const body = JSON.stringify({ version: "1.0", chainId: "143", createdAt: Date.now(), meta: { name: "Spine Monad changes", description: tray.map((c) => c.label).join(" | ").slice(0, 800), txBuilderVersion: "1.16.5", createdFromSafeAddress: owners[0] ?? "", createdFromOwnerAddress: "" }, transactions: tray.map((c) => ({ to: c.to, value: "0", data: c.data, contractMethod: null, contractInputsValues: null })) }, null, 2);
+    const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: "spine-monad-changes.json" });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    tray.forEach((c) => { const v = ownerOf(c.to); if (c.inner && v && c.which) record({ vault: v.address, which: c.which, data: c.inner, by: c.which === "vault" ? v.owner : v.controllerOwner, at: Math.floor(Date.now() / 1000) }); });
+    setMsg("Saved. In the Safe app, open Transaction Builder and drop the file in.");
+  };
+  return (
+    <aside className="mtray" aria-label="Changes to send">
+      <div className="queue-head"><h3>{tray.length} change{tray.length === 1 ? "" : "s"} to send</h3><button className="btn btn-ghost" disabled={r.busy} onClick={clear}>Clear</button></div>
+      <ol className="queue-list">
+        {tray.map((c, i) => (
+          <li key={i}>
+            <div className="q-top"><span className="q-label">{c.label}</span><span className="q-btns"><button aria-label="Remove" disabled={r.busy} onClick={() => drop(i)}>✕</button></span></div>
+            {c.note && <div className="q-meta">{c.note}</div>}
+            {checks[i] && <div className={`q-meta ${checks[i] === "ok" ? "green" : "red"}`}>{checks[i] === "ok" ? "✓ Would succeed" : `✕ ${checks[i]}`}</div>}
+          </li>
+        ))}
+      </ol>
+      {notOwner && <p className="note note-warn">Your wallet is not the owner ({owners.map(short).join(", ")}). Use the Safe file.</p>}
+      <Steps r={r} />
+      {msg && <p className="small muted">{msg}</p>}
+      <div className="tl-buttons">
+        <button className="btn" disabled={r.busy} onClick={check}>Dry run</button>
+        <button className="btn" disabled={r.busy} onClick={safeJson}>Save Safe file</button>
+        <button className="btn btn-primary" disabled={r.busy || (gate.ready && Boolean(notOwner))} onClick={gate.ready ? send : gate.act}>{gate.ready ? "Send from wallet" : gate.label}</button>
+      </div>
+    </aside>
+  );
+}
+
+// ---- small shared parts ----
+export function TokenIcon({ t, z = 32 }: { t: { symbol: string; icon?: string }; z?: number }) {
+  const [bad, setBad] = useState(false);
+  // eslint-disable-next-line @next/next/no-img-element
+  if (t.icon && !bad) return <img className="ic" src={t.icon} alt={t.symbol} title={t.symbol} width={z} height={z} style={{ width: z, height: z }} onError={() => setBad(true)} />;
+  return <span className="ic" title={t.symbol} style={{ width: z, height: z, fontSize: Math.round(z * 0.36), background: "#6e56cf" }}>{t.symbol.replace(/[^A-Za-z0-9]/g, "").slice(0, 2)}</span>;
+}
+export function Curator({ v }: { v: Vault }) {
+  const c = v.curator ?? { name: short(v.owner) };
+  return <span className="asset" style={{ gap: 8, display: "inline-flex" }}><TokenIcon t={{ symbol: c.name, icon: c.logoUrl }} z={24} />{c.name}</span>;
+}
+export const Addr = ({ a }: { a?: string }) => (a && !/^0x0{40}$/.test(a) ? <a className="addr" href={`${EXPLORER}/address/${a}`} target="_blank" rel="noreferrer" title={a}>{short(a)}</a> : <span className="mute">Not set</span>);
+export const Net = () => <div className="netbox"><MonadMark /><div><span>Network</span>Monad</div></div>;
+export function Loading({ q, what }: { q: { isLoading: boolean; isPending: boolean; error: unknown }; what: string }) {
+  return <section className="page wrap"><div className="card"><div className="empty"><b>{q.error ? `Could not load ${what}` : `Loading ${what}…`}</b>{q.error ? txError(q.error) : ""}</div></div></section>;
+}
