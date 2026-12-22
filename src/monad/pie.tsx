@@ -17,7 +17,7 @@ export function Allocation({ v }: { v: Vault }) {
   const routed = v.subVaults.reduce((t, x) => t + x.assets, Z), loose = v.available > routed ? v.available - routed : Z;
   const rows = [
     { id: "loans", name: "Fixed-rate loans", n: v.totalDebt, c: "light-dark(#6e56cf,#8f7ae6)", note: "", url: undefined as string | undefined, logo: undefined as string | undefined },
-    ...v.subVaults.map((x, i) => ({ id: x.address as string, name: x.name, n: x.assets, c: HUES[i] ?? GREY, note: x.active ? `Weight ${x.weight}` : "Off", url: x.url, logo: x.logo ?? (morpho?.has(x.address.toLowerCase()) ? "/logos/morpho.png" : undefined) })),
+    ...v.subVaults.map((x, i) => ({ id: x.address as string, name: x.name, n: x.assets, c: HUES[i] ?? GREY, note: x.active ? "" : "Off", url: x.url, logo: x.logo ?? (morpho?.has(x.address.toLowerCase()) ? "/logos/morpho.png" : undefined) })),
     { id: "idle", name: "Idle", n: loose, c: GREY, note: "", url: undefined, logo: undefined },
   ].map((r) => ({ ...r, f: all > Z ? Number(r.n) / Number(all) : 0 }));
   if (all === Z) return <Empty><b>Nothing deposited yet.</b></Empty>;
@@ -36,7 +36,7 @@ export function Allocation({ v }: { v: Vault }) {
       </svg>
       <table className="tb"><thead><tr><th>Allocation</th><th>Amount</th><th>Share</th></tr></thead><tbody>
         {rows.map((r) => <tr key={r.id} className={on === r.id ? "on" : ""} onMouseEnter={() => setOn(r.id)} onMouseLeave={() => setOn(undefined)}>
-          <td><span className="who"><i style={{ background: r.c }} />{r.logo && <TokenIcon t={{ symbol: r.name, icon: r.logo }} z={24} tip={false} />}<span>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.name}</a> : r.name}{r.note && <small>{r.note}</small>}</span></span></td><td>{r.n > Z ? fa(r.n, d, s) : `0 ${s}`}</td><td>{nf(r.f * 100, 1)}%</td></tr>)}
+          <td><span className="who"><i style={{ background: r.c }} />{r.logo && <TokenIcon t={{ symbol: r.name, icon: r.logo }} z={24} tip={false} />}<span>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.name}</a> : r.name}{r.note && <small>{r.note}</small>}</span></span></td><td>{Number(r.n) / 10 ** d >= 0.005 ? fa(r.n, d, s) : `0 ${s}`}</td><td>{nf(r.f * 100, 1)}%</td></tr>)}
       </tbody></table>
     </div>
   );

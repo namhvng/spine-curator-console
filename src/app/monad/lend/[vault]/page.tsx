@@ -27,7 +27,7 @@ export default function Lend({ params }: { params: Promise<{ vault: string }> })
       <div className="split">
         <div className="mgap">
           <div className="card">
-            <Stats items={[["Total deposits", `${fmt(tok(v.totalAssets, d))} ${s}`, usd(tok(v.totalAssets, d) * (v.debtFeed.price ?? 0))], ["Available", `${fmt(tok(v.available, d))} ${s}`, "Not lent out"], ["Lent out", `${nf(share(v.totalDebt) * 100, 1)}%`, `${fmt(tok(v.totalDebt, d))} ${s}`], ["Net APY", <ApyValue key="apy" a={net.of(v)} loading={net.loading} />, "Now, with rewards", "v"]]} />
+            <Stats items={[["Total deposits", `${fmt(tok(v.totalAssets, d))} ${s}`, usd(tok(v.totalAssets, d) * (v.debtFeed.price ?? 0))], ["Available", `${fmt(tok(v.available, d))} ${s}`], ["Lent out", `${nf(share(v.totalDebt) * 100, 1)}%`], ["Net APY", <ApyValue key="apy" a={net.of(v)} loading={net.loading} />, undefined, "v"]]} />
             <History v={v} />
           </div>
           <div className="card">

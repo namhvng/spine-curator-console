@@ -30,9 +30,9 @@ export default function Earn() {
       <div className="card">
         <Stats items={[
           ["Total deposits", usd(vaults.reduce((s, v) => s + val(v, v.totalAssets), 0)), `Across ${vaults.length} vault${vaults.length === 1 ? "" : "s"}`],
-          ["Available liquidity", usd(vaults.reduce((s, v) => s + val(v, v.available), 0)), "Not lent out"],
+          ["Available liquidity", usd(vaults.reduce((s, v) => s + val(v, v.available), 0))],
           ["Best APY", <ApyValue key="best" a={best && net.of(best)} loading={net.loading} />, best && apy(best) > 0 ? best.name : "No yield yet", "v"],
-          ["Strategies", new Set(vaults.flatMap((v) => v.subVaults.filter((s) => s.active).map((s) => s.address))).size, "Where idle money earns"],
+          ["Strategies", new Set(vaults.flatMap((v) => v.subVaults.filter((s) => s.active).map((s) => s.address))).size],
         ]} />
         <div className="tbar"><SearchBox value={q} onChange={setQ} placeholder="Search vault or asset" label="Search vaults" /></div>
         <div className="scroll">
