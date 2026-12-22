@@ -429,10 +429,17 @@ export const minOf = (...xs: bigint[]) => xs.reduce((a, b) => (b < a ? b : a));
 // ---- reads ----
 type Q = { address: Address; abi: Abi | readonly unknown[]; functionName: string; args?: readonly unknown[] };
 /* eslint-disable @typescript-eslint/no-explicit-any */
+const unanswered = (x: any) => x.status === "failure" && Boolean(x.error?.walk?.((e: any) => ["HttpRequestError", "TimeoutError", "LimitExceededRpcError"].includes(e?.name)));
 export async function many(client: PublicClient, qs: Q[]): Promise<any[]> {
   if (!qs.length) return [];
   if (NO_MULTICALL) return Promise.all(qs.map((q) => client.readContract(q as any).catch(() => undefined)));
-  const r = await client.multicall({ contracts: qs as any, allowFailure: true });
+  let r: readonly any[] = await client.multicall({ contracts: qs as any, allowFailure: true });
+  // A contract saying no is an answer. The node refusing or timing out is not, so ask again rather than pass it on as empty.
+  for (let i = 0; r.some(unanswered); i++) {
+    if (i === 4) throw new Error("Monad's node is busy");
+    await new Promise((ok) => setTimeout(ok, 700 * (i + 1)));
+    r = await client.multicall({ contracts: qs as any, allowFailure: true });
+  }
   return r.map((x: any) => (x.status === "success" ? x.result : undefined));
 }
 

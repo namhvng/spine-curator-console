@@ -54,7 +54,7 @@ async function readPast(client: PublicClient, v: Vault) {
   };
   const [a, b] = await Promise.all([find(born), find(born - WEEK)]);
   const block = (t: number) => { const [p, q] = t >= a.t ? [a, { n: Number(head.number), t: now }] : [b, a]; return BigInt(Math.round(p.n + ((t - p.t) / (q.t - p.t || 1)) * (q.n - p.n))); };
-  const step = STEPS.find((s) => (now - born) / s <= 48) ?? STEPS[STEPS.length - 1];
+  const step = STEPS.find((s) => (now - born) / s <= 32) ?? STEPS[STEPS.length - 1];
   const times: number[] = [];
   for (let t = Math.ceil((born + 1) / step) * step; t < now - step / 4; t += step) times.push(t);
   times.push(now);
