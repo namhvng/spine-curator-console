@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 import { isAddress } from "viem";
 import { SearchBox } from "@/components/spine/bits";
-import { Empty, fa, nf, Stats, tok, usd } from "@/components/spine/kit";
-import { Curator, fetchJson, LogoStack, Net, TokenIcon, useMonad, useMorphoVaults, useVaults, type HistoryRow } from "@/monad/app";
+import { Empty, fa, Stats, tok, usd } from "@/components/spine/kit";
+import { Curator, LogoStack, Net, TokenIcon, useMonad, useMorphoVaults, useVaults } from "@/monad/app";
+import { ApyValue, useNetApy } from "@/monad/apy";
 import type { Vault } from "@/monad/core";
 
 const val = (v: Vault, x: bigint) => tok(x, v.asset.decimals) * (v.debtFeed.price ?? 0);
@@ -19,8 +19,8 @@ export default function Earn() {
   const [addr, setAddr] = useState("");
   const vaults = data?.vaults ?? [];
   const { data: morpho } = useMorphoVaults(vaults.map((v) => v.asset.address));
-  const hist = useQueries({ queries: vaults.map((v) => ({ queryKey: ["apy", v.address], staleTime: 300_000, queryFn: async () => (await fetchJson<{ rows: HistoryRow[] }>(`/monad/api/spine?kind=history&unit=hour&address=${v.address}`)).rows.sort((a, b) => b.timestamp - a.timestamp)[0]?.apy ?? 0 })) });
-  const apy = (v: Vault) => hist[vaults.indexOf(v)]?.data ?? 0;
+  const net = useNetApy(vaults);
+  const apy = (v: Vault) => net.of(v)?.total ?? 0;
   const best = [...vaults].sort((a, b) => apy(b) - apy(a))[0];
   const rows = vaults.filter((v) => `${v.name} ${v.asset.symbol} ${v.collaterals.map((c) => c.token.symbol).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()));
   const go = () => { if (isAddress(addr.trim())) { open(addr.trim() as `0x${string}`); router.push(`/monad/lend/${addr.trim()}`); } };
@@ -31,7 +31,7 @@ export default function Earn() {
         <Stats items={[
           ["Total deposits", usd(vaults.reduce((s, v) => s + val(v, v.totalAssets), 0)), `Across ${vaults.length} vault${vaults.length === 1 ? "" : "s"}`],
           ["Available liquidity", usd(vaults.reduce((s, v) => s + val(v, v.available), 0)), "Not lent out"],
-          ["Best APY", best && apy(best) > 0 ? `${nf(apy(best))}%` : "--", best && apy(best) > 0 ? best.name : "No yield yet", "v"],
+          ["Best APY", <ApyValue key="best" a={best && net.of(best)} loading={net.loading} />, best && apy(best) > 0 ? best.name : "No yield yet", "v"],
           ["Strategies", new Set(vaults.flatMap((v) => v.subVaults.filter((s) => s.active).map((s) => s.address))).size, "Where idle money earns"],
         ]} />
         <div className="tbar"><SearchBox value={q} onChange={setQ} placeholder="Search vault or asset" label="Search vaults" /></div>
@@ -47,7 +47,7 @@ export default function Earn() {
                   <td data-l="Collateral"><LogoStack items={v.collaterals.map((c) => ({ id: c.token.address, name: c.token.symbol, icon: c.token.icon }))} /></td>
                   <td data-l="Total deposits">{fa(v.totalAssets, v.asset.decimals, v.asset.symbol)}<br /><small className="mute">{usd(val(v, v.totalAssets))}</small></td>
                   <td data-l="Available">{fa(v.available, v.asset.decimals, v.asset.symbol)}<br /><small className="mute">{usd(val(v, v.available))}</small></td>
-                  <td data-l="Net APY" className="green">{apy(v) > 0 ? `${nf(apy(v))}%` : "--"}</td>
+                  <td data-l="Net APY" className="green"><ApyValue a={net.of(v)} loading={net.loading} /></td>
                 </tr>
               ))}
             </tbody>

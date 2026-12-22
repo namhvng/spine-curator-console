@@ -6,6 +6,7 @@ import { encodeFunctionData, erc20Abi, formatUnits, parseUnits } from "viem";
 import { LineChart } from "@/components/spine/LineChart";
 import { Empty, fa, fmt, Kv, Meter, nf, Seg, Stats, tok, usd } from "@/components/spine/kit";
 import { Addr, Curator, indexer, Loading, Net, Steps, TokenIcon, useGate, useHistory, useMe, useRun, useVault } from "@/monad/app";
+import { ApyValue, useNetApy } from "@/monad/apy";
 import { EXPLORER, short, vaultAbi, type Vault } from "@/monad/core";
 
 export default function Lend({ params }: { params: Promise<{ vault: string }> }) {
@@ -14,11 +15,11 @@ export default function Lend({ params }: { params: Promise<{ vault: string }> })
   const [view, setView] = useState<"apy" | "price" | "deposits">("apy");
   const hist = useHistory(vault);
   const v = q.data;
+  const net = useNetApy(v ? [v] : []);
   const lends = useQuery({ queryKey: ["lends", vault], queryFn: () => indexer<Record<"deposits" | "withdraws", { owner: string; assets: string; blockTimestamp: string; transactionHash: string }[]>>("lends", vault) });
   if (!v) return <Loading q={q} what="vault" />;
   const d = v.asset.decimals, s = v.asset.symbol;
   const rows = hist.data ?? [];
-  const last = rows[rows.length - 1];
   const share = (x: bigint) => (v.totalAssets > BigInt(0) ? Number(x) / Number(v.totalAssets) : 0);
   const routed = v.subVaults.reduce((t, x) => t + x.assets, BigInt(0));
   const loose = v.available > routed ? v.available - routed : BigInt(0);
@@ -30,7 +31,7 @@ export default function Lend({ params }: { params: Promise<{ vault: string }> })
       <div className="split">
         <div className="mgap">
           <div className="card">
-            <Stats items={[["Total deposits", `${fmt(tok(v.totalAssets, d))} ${s}`, usd(tok(v.totalAssets, d) * (v.debtFeed.price ?? 0))], ["Available", `${fmt(tok(v.available, d))} ${s}`, "Not lent out"], ["Lent out", `${nf(share(v.totalDebt) * 100, 1)}%`, `${fmt(tok(v.totalDebt, d))} ${s}`], ["Net APY", last?.apy ? `${nf(last.apy)}%` : "--", "Last day", "v"]]} />
+            <Stats items={[["Total deposits", `${fmt(tok(v.totalAssets, d))} ${s}`, usd(tok(v.totalAssets, d) * (v.debtFeed.price ?? 0))], ["Available", `${fmt(tok(v.available, d))} ${s}`, "Not lent out"], ["Lent out", `${nf(share(v.totalDebt) * 100, 1)}%`, `${fmt(tok(v.totalDebt, d))} ${s}`], ["Net APY", <ApyValue key="apy" a={net.of(v)} loading={net.loading} />, "Now, with rewards", "v"]]} />
             <div className="ch-h"><h2>History</h2><Seg value={view} onChange={setView} options={[["apy", "APY"], ["price", "Share price"], ["deposits", "Deposits"]]} /></div>
             <div className="chart"><LineChart zero={view !== "price"} empty={hist.isPending ? "Loading…" : "No history yet"} points={rows.map((r) => ({ t: r.timestamp, v: view === "apy" ? r.apy : view === "price" ? r.sharePrice : r.totalDeposits }))} format={(x) => (view === "apy" ? `${nf(x, 1)}%` : view === "price" ? nf(x, 4) : fmt(x))} /></div>
           </div>
