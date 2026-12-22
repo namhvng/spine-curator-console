@@ -77,6 +77,12 @@ export function useMarketPicker(snap: VaultSnapshot, title = "Market") {
 export type PickedCap = { idData: Hex; label: string } | undefined;
 
 /** Pick a cap id: an existing cap row, an adapter, a collateral token, or a market. */
+const CAP_HELP: Record<string, string> = {
+  market: "Limits how much the vault can lend into this one market.",
+  collateral: "Limits the total across every market that uses this collateral, so one token can't take over the vault.",
+  adapter: "Limits the total across all Morpho markets combined. An allocation must fit under all three caps: market, collateral and this one.",
+};
+
 export function useCapPicker(snap: VaultSnapshot) {
   const [mode, setMode] = useState<string>(snap.caps[0]?.id ?? "market");
   const [collateral, setCollateral] = useState("");
@@ -93,15 +99,22 @@ export function useCapPicker(snap: VaultSnapshot) {
     <>
       <Field label="Cap">
         <Select value={mode} onChange={setMode}>
-          {snap.caps.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.kind}: {c.label}
-            </option>
+          {([
+            ["market", "One market"],
+            ["collateral", "Every market with one collateral"],
+            ["adapter", "Everything the vault lends to Morpho (adapter)"],
+          ] as const).map(([kind, group]) => (
+            <optgroup key={kind} label={group}>
+              {snap.caps.filter((c) => c.kind === kind).map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
+              ))}
+              {kind === "market" && <option value="market">New market…</option>}
+              {kind === "collateral" && <option value="collateral">New collateral…</option>}
+              {kind === "adapter" && !snap.caps.some((c) => c.kind === "adapter") && <option value="adapter">Adapter cap</option>}
+            </optgroup>
           ))}
-          <option value="market">New market cap…</option>
-          <option value="collateral">New collateral cap…</option>
-          <option value="adapter">Adapter cap</option>
         </Select>
+        <span className="field-hint">{CAP_HELP[row?.kind ?? mode] ?? ""}</span>
       </Field>
       {mode === "collateral" && (
         <Field label="Collateral token" grow>

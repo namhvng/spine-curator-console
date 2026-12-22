@@ -360,8 +360,8 @@ export async function readVault(
       label = `${tok(m.params.collateralToken).symbol}/${tok(m.params.loanToken).symbol} ${Number(m.params.lltv) / 1e16}% (${morphoMarketId(m.params).slice(0, 8)}…)`;
     } else {
       const t = decodeTagAddress(idData);
-      if (t?.tag === "this") { kind = "adapter"; label = `Adapter ${t.addr.slice(0, 8)}…`; }
-      if (t?.tag === "collateralToken") { kind = "collateral"; label = `Collateral ${tok(t.addr).symbol}`; }
+      if (t?.tag === "this") { kind = "adapter"; label = `All Morpho markets (adapter ${t.addr.slice(0, 6)}…)`; }
+      if (t?.tag === "collateralToken") { kind = "collateral"; label = `All ${tok(t.addr).symbol}-collateral markets`; }
     }
     return { id, idData, kind, label, absoluteCap: capReads[3 * i] ?? BigInt(0), relativeCap: capReads[3 * i + 1] ?? BigInt(0), allocation: capReads[3 * i + 2] ?? BigInt(0), market: m?.params };
   });
