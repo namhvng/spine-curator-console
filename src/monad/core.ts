@@ -429,7 +429,7 @@ export const minOf = (...xs: bigint[]) => xs.reduce((a, b) => (b < a ? b : a));
 // ---- reads ----
 type Q = { address: Address; abi: Abi | readonly unknown[]; functionName: string; args?: readonly unknown[] };
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const unanswered = (x: any) => x.status === "failure" && Boolean(x.error?.walk?.((e: any) => ["HttpRequestError", "TimeoutError", "LimitExceededRpcError"].includes(e?.name)));
+const unanswered = (x: any) => x.status === "failure" && !x.error?.walk?.((e: any) => ["ContractFunctionRevertedError", "ContractFunctionZeroDataError", "AbiDecodingZeroDataError", "ExecutionRevertedError"].includes(e?.name));
 export async function many(client: PublicClient, qs: Q[]): Promise<any[]> {
   if (!qs.length) return [];
   if (NO_MULTICALL) return Promise.all(qs.map((q) => client.readContract(q as any).catch(() => undefined)));

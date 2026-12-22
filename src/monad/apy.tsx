@@ -40,6 +40,8 @@ export function useNetApy(vaults: Vault[]) {
     const all = Number(v.totalAssets), active = v.subVaults.filter((s) => s.active), weights = active.reduce((t, s) => t + s.weight, 0);
     // An empty vault shows what the first deposit would earn. Money sitting idle earns nothing.
     const parts = all ? v.subVaults.filter((s) => s.assets > BigInt(0)).map((s) => ({ a: s.address.toLowerCase(), f: Number(s.assets) / all })) : active.map((s) => ({ a: s.address.toLowerCase(), f: weights ? s.weight / weights : 0 }));
+    // Unlent money is always routed when there is somewhere to send it, so no amounts means they were not read.
+    if (all && !parts.length && weights && v.available > BigInt(0)) return undefined;
     // One unknown destination would make the total wrong, so show nothing instead.
     if (parts.some((p) => own.data?.[p.a] === undefined)) return undefined;
     const loans = v.markets.flatMap((m) => m.offers), lent = loans.reduce((t, o) => t + Number(o.borrowed), 0);
