@@ -72,10 +72,7 @@ export default function BorrowPage() {
                     <td data-l="Debt asset">
                       <Link className="asset" href={href} onClick={(e) => e.stopPropagation()}>
                         <Ic s={m.loan.symbol} />
-                        <div>
-                          {m.loan.symbol}
-                          <small>against {m.collateral.symbol}</small>
-                        </div>
+                        <div>{m.loan.symbol}</div>
                       </Link>
                     </td>
                     <td data-l="Collateral">
