@@ -184,10 +184,13 @@ export const useBackend = () => useQuery({ queryKey: ["backend"], queryFn: async
 
 async function load(client: PublicClient, a: Address, backend: Backend, tokens: Address[]) {
   // The indexer knows collateral that has no market yet; the page still works without it.
-  const probe = await client.readContract({ address: a, abi: vaultAbi, functionName: "borrowController" }).catch(() => undefined);
-  const seen = probe ? await indexer<{ collateralSets: { collateralToken: Address }[] }>("collaterals", probe).catch(() => ({ collateralSets: [] })) : { collateralSets: [] };
-  return readVault(client, a, backend, [...tokens, ...(seen.collateralSets ?? []).map((c) => c.collateralToken)]);
+  return readVault(client, a, backend, tokens, (controller) => indexer<{ collateralSets: { collateralToken: Address }[] }>("collaterals", controller).then((x) => (x.collateralSets ?? []).map((c) => c.collateralToken), () => []));
 }
+// The last vault list this browser loaded, shown at once while the fresh one is read.
+const SAVED = "spine-monad-vaults-1";
+type VaultList = { vaults: Vault[]; failed: number };
+const save = (d: VaultList) => { try { localStorage.setItem(SAVED, JSON.stringify(d, (_, x) => (typeof x === "bigint" ? { $n: String(x) } : x))); } catch { /* storage is full or blocked */ } };
+const saved = (): VaultList | undefined => { try { const t = localStorage.getItem(SAVED); return t ? JSON.parse(t, (_, x) => (x && typeof x === "object" && typeof x.$n === "string" ? BigInt(x.$n) : x)) : undefined; } catch { return undefined; } };
 export function useVault(address?: string) {
   const client = useClient();
   const { data: backend } = useBackend();
@@ -200,13 +203,18 @@ export function useVaults(all = false) {
   const client = useClient();
   const { data: backend } = useBackend();
   const { opened, tokens } = useMonad();
+  const [last, setLast] = useState<VaultList>();
+  useEffect(() => { if (!all) setLast(saved()); }, [all]);
   return useQuery({
+    placeholderData: (p?: VaultList) => p ?? last,
     queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend), refetchInterval: 60_000,
     queryFn: async () => {
       const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
       const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
       const r = await Promise.allSettled(list.map((a) => load(client, a, backend!, tokens)));
-      return { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
+      const out = { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
+      if (!all && !out.failed) save(out);
+      return out;
     },
   });
 }
@@ -435,8 +443,8 @@ export function LogoStack({ items }: { items: { id: string; name: string; icon?:
     <span className="stk" role="img" aria-label={items.map((x) => x.name).join(", ")} onMouseLeave={() => setOn(undefined)}>
       {shown.map((x, i) => (
         <span key={x.id} style={{ transform: `translateX(${move(i)}px)`, zIndex: h === i ? 9 : 4 - i }}
-          onMouseEnter={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setOn({ i, x: r.left + i * 20 + 15 + (i ? 15 : 0), y: r.top }); }}>
-          <TokenIcon t={{ symbol: x.name, icon: x.icon }} z={30} tip={false} />
+          onMouseEnter={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setOn({ i, x: r.left + i * 16 + 12 + (i ? 15 : 0), y: r.top }); }}>
+          <TokenIcon t={{ symbol: x.name, icon: x.icon }} z={24} tip={false} />
         </span>
       ))}
       {items.length > 4 && <small style={{ transform: `translateX(${h === undefined ? 0 : move(3) + 5}px)` }}>+{items.length - 4}</small>}

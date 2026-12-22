@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   const a = (q.get("address") ?? "").toLowerCase();
   if (!make || (q.get("kind") !== "vaults" && !ADDR.test(a))) return NextResponse.json({ error: "Bad request" }, { status: 400 });
   try {
-    const r = await fetch(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query: make(a) }), cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query: make(a) }), ...(["collaterals", "vaults", "created"].includes(q.get("kind")!) ? { next: { revalidate: 30 } } : { cache: "no-store" as const }), signal: AbortSignal.timeout(10_000) });
     const j = await r.json();
     if (!r.ok || !j.data) throw new Error(j.errors?.[0]?.message ?? `Indexer ${r.status}`);
     return NextResponse.json(j.data);

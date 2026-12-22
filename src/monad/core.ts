@@ -421,12 +421,14 @@ export async function readTokens(client: PublicClient, addrs: Address[], backend
   );
 }
 
-export async function readVault(client: PublicClient, address: Address, backend: Backend, extraCollaterals: Address[] = []): Promise<Vault> {
+export async function readVault(client: PublicClient, address: Address, backend: Backend, extraCollaterals: Address[] = [], findCollaterals?: (controller: Address) => Promise<Address[]>): Promise<Vault> {
   const V = (functionName: string, args?: readonly unknown[]): Q => ({ address, abi: vaultAbi, functionName, args });
   const [name, symbol, decimals, asset, controller] = await many(client, ["name", "symbol", "decimals", "asset", "borrowController"].map((f) => V(f)));
   if (!asset || !controller || isAddressEqual(controller, zeroAddress)) throw new Error("This address is not a Spine vault on Monad");
   const C = (functionName: string, args?: readonly unknown[]): Q => ({ address: controller, abi: controllerAbi, functionName, args });
   const one = BigInt(10) ** BigInt(decimals);
+  // Asked now, needed only further down.
+  const found = findCollaterals?.(controller) ?? Promise.resolve([]);
   const lockQs = LOCKS.flatMap((l) => {
     const args = [selectorOf(l.which, l.fn)];
     return ["timelock", "timelockWindow"].map((f) => (l.which === "vault" ? V(f, args) : C(f, args)));
@@ -435,9 +437,13 @@ export async function readVault(client: PublicClient, address: Address, backend:
     V("owner"), V("managerController"), V("totalAssets"), V("totalSupply"), V("convertToAssets", [one]), V("depositCap"), V("maxDeposit", [zeroAddress]), V("perfFee"), V("mgtFee"), V("maxDelay"), V("paused"), V("subVaultsLength"),
     C("owner"), C("totalDebt"), C("configCount"), C("mgtFee"), C("earlyExitFeeVault"), C("softLiqDelay"), C("paused"), C("badDebtInfo"), C("debtTokenPriceFeed"),
   ];
-  const r = await many(client, [...head, ...lockQs]);
+  // Ask for the first few destinations and offers, and for known collateral, in the same request instead of waiting for the counts.
+  const SUBS = 5, CFGS = 20, S = (i: number) => V("subVaults", [BigInt(i)]), O = (i: number) => C("borrowConfigs", [BigInt(i)]), I = (c: string) => C("collateralInfo", [c]);
+  const known = [...new Set([...extraCollaterals, ...backend.tokens.map((t) => t.address)].map((a) => a.toLowerCase()))].filter((a) => a !== asset.toLowerCase());
+  const early = [...Array.from({ length: SUBS }, (_, i) => S(i)), ...Array.from({ length: CFGS }, (_, i) => O(i)), ...known.map(I)];
+  const r = await many(client, [...head, ...lockQs, ...early]);
   const [owner, managers, totalAssets, totalSupply, perShare, depositCap, maxDeposit, perfFee, mgtFee, maxDelay, paused, subN, cOwner, totalDebt, cfgN, cMgt, exitTo, softDelay, cPaused, badDebt, debtFeed] = r;
-  const locks = r.slice(head.length);
+  const locks = r.slice(head.length, head.length + lockQs.length);
   const delays: Record<string, number> = {};
   const windows: Record<string, number> = {};
   LOCKS.forEach((l, i) => {
@@ -446,13 +452,17 @@ export async function readVault(client: PublicClient, address: Address, backend:
   });
 
   const nSub = Number(subN ?? Z), nCfg = Number(cfgN ?? Z);
-  const lists = await many(client, [...Array.from({ length: nSub }, (_, i) => V("subVaults", [BigInt(i)])), ...Array.from({ length: nCfg }, (_, i) => C("borrowConfigs", [BigInt(i)]))]);
+  const at = head.length + lockQs.length, over = (n: number, k: number) => Array.from({ length: Math.max(0, n - k) }, (_, i) => i + k);
+  const more = await many(client, [...over(nSub, SUBS).map(S), ...over(nCfg, CFGS).map(O)]);
+  const nMore = Math.max(0, nSub - SUBS);
+  const lists = [...r.slice(at, at + Math.min(nSub, SUBS)), ...more.slice(0, nMore), ...r.slice(at + SUBS, at + SUBS + Math.min(nCfg, CFGS)), ...more.slice(nMore)];
   const subs = lists.slice(0, nSub).filter(Boolean) as [Address, bigint, boolean][];
   const offers: Offer[] = lists.slice(nSub).filter(Boolean).map((c: any) => ({ collateral: c[0], maturity: Number(c[1]), rate: Number(c[2]), earlyExit: Number(c[3]), grace: Number(c[4]), limit: c[5], min: c[6], borrowed: c[7] }));
 
   // The controller cannot list its collateral, so check every token we know about.
-  const candidates = [...new Set([...offers.map((o) => o.collateral), ...extraCollaterals, ...backend.tokens.map((t) => t.address)].map((a) => a.toLowerCase()))].filter((a) => a !== asset.toLowerCase()) as Address[];
-  const infos = await many(client, candidates.map((c) => C("collateralInfo", [c])));
+  const late = [...new Set([...offers.map((o) => o.collateral), ...(await found)].map((a) => a.toLowerCase()))].filter((a) => a !== asset.toLowerCase() && !known.includes(a));
+  const candidates = [...known, ...late] as Address[];
+  const infos = [...r.slice(at + SUBS + CFGS), ...(await many(client, late.map(I)))];
   const live = candidates.map((c, i) => ({ c, x: infos[i] as any })).filter(({ c, x }) => x && (Number(x[1]) > 0 || offers.some((o) => o.collateral.toLowerCase() === c)));
   const [tokens, feeds, subInfo, code] = await Promise.all([
     readTokens(client, [asset, ...live.map((l) => l.c)], backend),

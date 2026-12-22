@@ -8,5 +8,12 @@ export const metadata: Metadata = {
 };
 
 export default function MonadLayout({ children }: { children: React.ReactNode }) {
-  return <MonadApp>{children}</MonadApp>;
+  return (
+    <>
+      {/* Start these while the scripts are still loading. */}
+      <link rel="preload" href="/monad/api/spine?kind=lists" as="fetch" crossOrigin="anonymous" />
+      <link rel="preconnect" href="https://rpc.monad.xyz" crossOrigin="anonymous" />
+      <MonadApp>{children}</MonadApp>
+    </>
+  );
 }
