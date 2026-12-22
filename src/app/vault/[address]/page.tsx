@@ -367,7 +367,10 @@ function DepositPanel({ snap }: { snap: VaultSnapshot }) {
   const cap = depositCapacity(snap);
   const liq = vaultLiquidity(snap);
   const held = pos?.assets ?? BigInt(0);
-  const max = dep ? (cap === undefined ? pos?.walletBalance ?? BigInt(0) : cap) : held < liq ? held : liq;
+  // Deposit: show the wallet balance; Max is the smaller of balance and the room under the caps.
+  const bal = pos?.walletBalance ?? BigInt(0);
+  const depMax = cap !== undefined && cap < bal ? cap : bal;
+  const max = dep ? depMax : held < liq ? held : liq;
   const liqM = decodeMarketData(snap.liquidityData);
   const route = liqM ? `${snap.markets.find((m) => m.id === morphoMarketId(liqM))?.collateral.symbol ?? "?"} / ${a.symbol} market` : "Vault (idle)";
   const fmtA = (x: bigint) => fa(x, a.decimals, a.symbol);
@@ -421,10 +424,10 @@ function DepositPanel({ snap }: { snap: VaultSnapshot }) {
         <div className="usd">≈ {isStable(a.symbol) ? usd(n > 0 ? n : 0) : `${fmt(n > 0 ? n : 0)} ${a.symbol}`}</div>
         <div className="cap">
           <span>
-            {dep ? (cap === undefined ? "Wallet" : "Capacity") : "Available"}
-            <b>{fmtA(max)}</b>
+            {dep ? "Balance" : "Available"}
+            <b>{fmtA(dep ? bal : max)}</b>
           </span>
-          <button className="max" onClick={() => setRaw(formatUnits(dep && pos && cap !== undefined && pos.walletBalance < max ? pos.walletBalance : max, a.decimals))}>⇡ Max</button>
+          <button className="max" onClick={() => setRaw(formatUnits(max, a.decimals))}>⇡ Max</button>
         </div>
       </div>
       <div className="err">{err}</div>
