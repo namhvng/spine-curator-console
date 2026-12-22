@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { decodeEventLog, encodeFunctionData, isAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { Kv, nf } from "@/components/spine/kit";
@@ -20,6 +20,15 @@ export default function Create() {
   const gate = useGate();
   const r = useRun();
   const [f, setF] = useState({ name: "", symbol: "", owner: "", asset: "", feed: "", days: String(MAX_DELAY_DEFAULT / 86400) });
+  // A setup link can fill the form: ?name=&symbol=&asset=AUSD&route=0x…:34,0x…:33. It never sets an owner: that is the connected wallet.
+  const [link, setLink] = useState<{ route: string }>();
+  useEffect(() => {
+    const q = new URLSearchParams(location.search), t = ASSETS.find((x) => x.label === q.get("asset")?.toUpperCase());
+    if (!q.get("name") && !t) return;
+    setF((x) => ({ ...x, name: q.get("name")?.slice(0, 60) ?? "", symbol: q.get("symbol")?.slice(0, 20) ?? "", ...(t && { asset: t.address, feed: t.feed }) }));
+    setLink({ route: q.get("route") ?? "" });
+  }, []);
+  useEffect(() => { if (link && address) setF((x) => (x.owner ? x : { ...x, owner: address })); }, [link, address]);
   const [dry, setDry] = useState("");
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setDry(""); };
   const okAsset = isAddress(f.asset), okFeed = isAddress(f.feed), okOwner = isAddress(f.owner);
@@ -42,7 +51,7 @@ export default function Create() {
       try {
         const e = decodeEventLog({ abi: factoryAbi, data: l.data, topics: l.topics });
         open(e.args.spineVaultAddress);
-        router.push(`/monad/vaults/launch?vault=${e.args.spineVaultAddress}`);
+        router.push(link?.route ? `/monad/vaults/${e.args.spineVaultAddress}?route=${encodeURIComponent(link.route)}#routing` : `/monad/vaults/launch?vault=${e.args.spineVaultAddress}`);
       } catch { /* another event */ }
     }
   });

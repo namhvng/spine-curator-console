@@ -1,6 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { encodeFunctionData, formatUnits, isAddress, isAddressEqual, maxUint256, zeroAddress, type Address, type Hex } from "viem";
 import { useAccount } from "wagmi";
 import { SearchBox } from "@/components/spine/bits";
@@ -202,6 +202,17 @@ export function Routing({ v }: { v: Vault }) {
   const isIn = (a: string) => rows.some((r) => r.address.toLowerCase() === a.toLowerCase());
   const onMorpho = (a: string) => morpho.data?.find((m) => m.address.toLowerCase() === a.toLowerCase());
   const offered = (morpho.data ?? []).filter((m) => !isIn(m.address) && `${m.name} ${m.symbol} ${m.address}`.toLowerCase().includes(find.trim().toLowerCase()));
+  // A setup link can stage destinations: ?route=address:weight,… Only vaults Morpho lists for this asset are taken.
+  const staged = useRef(false);
+  useEffect(() => {
+    if (staged.current || !morpho.data) return;
+    staged.current = true;
+    const want = (new URLSearchParams(location.search).get("route") ?? "").split(",").map((x) => x.split(":"));
+    const ok = want.flatMap(([a, n]) => { const m = morpho.data.find((x) => !x.closed && x.address.toLowerCase() === a.toLowerCase() && !v.subVaults.some((s) => isAddressEqual(s.address, x.address))); return m && /^\d{1,3}$/.test(n ?? "") ? [{ m, n }] : []; });
+    if (!ok.length) return;
+    setExtra(ok.map(({ m }) => ({ address: m.address, name: m.name })));
+    setW(Object.fromEntries(ok.map(({ m, n }) => [m.address, n])));
+  }, [morpho.data, v.subVaults]);
   // Morpho V2 vaults always report 0 for maxWithdraw, so use Morpho's own figure for them.
   const canPay = (r: (typeof rows)[number]) => { const m = onMorpho(r.address); return !r.now ? undefined : m ? minOf(r.now.assets, BigInt(m.withdrawable)) : r.now.liquidity === Z && r.now.assets > Z ? undefined : r.now.liquidity; };
   const changed = rows.filter((r) => num(val(r)) !== (r.now?.weight ?? NaN));

@@ -64,7 +64,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
   if (!PRIVY_APP_ID || monad)
     return (
-      <WagmiProvider config={injectedConfig}>
+      <WagmiProvider config={injectedConfig} reconnectOnMount={!monad}>
         <QueryClientProvider client={qc}>
           <InjectedActions>{children}</InjectedActions>
         </QueryClientProvider>

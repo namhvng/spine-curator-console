@@ -20,7 +20,8 @@ const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 const transports = { [chain.id]: http(MONAD_RPC, { batch: { batchSize: 20 }, retryCount: 4, retryDelay: 400 }) };
 const storage = createStorage({ key: "spine-monad", storage: typeof window === "undefined" ? undefined : window.localStorage });
 const config = createConfig({ chains: [chain], connectors: [injected({ shimDisconnect: true })], transports, storage, ssr: true });
-const privyConfig = createPrivyConfig({ chains: [chain], transports, storage, ssr: true });
+// Default storage, shared with the RISE site, so a wallet connected there is picked up here.
+const privyConfig = createPrivyConfig({ chains: [chain], transports, ssr: true });
 
 function InjectedActions({ children }: { children: ReactNode }) {
   const { connect, connectors, isPending } = useConnect();
