@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAccount, useSwitchChain } from "wagmi";
 import { useWalletActions } from "@/lib/wallet";
 import { chain } from "@/lib/config";
-import { NetGlyph, shortAddr } from "./kit";
+import { shortAddr } from "./kit";
 
 /** Spine's mark, from spine.finance (lightFav.svg). */
 export function SpineMark() {
@@ -45,9 +45,6 @@ export function Header() {
           </Link>
         ))}
       </nav>
-      <span className="net" title="Network: RISE">
-        <NetGlyph />
-      </span>
       <ThemeButton />
       <div className="acct" ref={ref}>
         {!mounted ? (
