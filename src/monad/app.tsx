@@ -13,7 +13,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useWalletActions, WalletActionsContext } from "@/lib/wallet";
 import { SpineMark } from "@/components/spine/Header";
-import { ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which } from "./core";
+import { ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
 
 // ---- wallet connection: Privy on Monad, separate from the RISE site's setup. Without a Privy app id it uses the browser wallet. ----
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
@@ -203,7 +203,7 @@ export function useVaults(all = false) {
     queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend), refetchInterval: 60_000,
     queryFn: async () => {
       const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
-      const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
+      const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
       const r = await Promise.allSettled(list.map((a) => load(client, a, backend!, tokens)));
       return { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
     },
