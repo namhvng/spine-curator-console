@@ -27,14 +27,15 @@ async function send(label: string, to: Address, data: Hex) {
       await pub.call({ account: acct.address, to, data });
       break;
     } catch (e) {
-      if (i >= 4) throw e;
-      await new Promise((r) => setTimeout(r, 1500));
+      if (i >= 9) throw e;
+      await new Promise((r) => setTimeout(r, 3000));
     }
   }
   const hash = await wal.sendTransaction({ to, data, chain, account: acct });
   const r = await pub.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`${label} reverted ${hash}`);
   console.log(`✓ ${label}  ${hash}`);
+  await new Promise((res) => setTimeout(res, 4000)); // let every RPC node catch up before the next step
   return r;
 }
 
