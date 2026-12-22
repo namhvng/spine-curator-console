@@ -1,12 +1,12 @@
 import type { Address, Hex, PublicClient } from "viem";
-import { zeroAddress } from "viem";
+import { encodeFunctionData, zeroAddress } from "viem";
 import { morphoAbi } from "./abis/morphoAbi";
 import { irmAbi } from "./abis/irmAbi";
 import { erc20Abi, oracleAbi } from "./abis/erc20Abi";
 import { vaultV2Abi } from "./abis/vaultV2Abi";
 import { ADDR } from "./config";
 import { readMany, readTokens, type TokenInfo, type VaultSnapshot } from "./reader";
-import { capId, collateralIdData, decodeMarketData, morphoMarketId, type MarketParams } from "./ids";
+import { capId, collateralIdData, decodeMarketData, marketData, morphoMarketId, type MarketParams } from "./ids";
 
 const SECONDS_PER_YEAR = 31_536_000;
 const toApy = (r: bigint) => Math.expm1((Number(r) / 1e18) * SECONDS_PER_YEAR);
@@ -195,3 +195,66 @@ export function lif(lltv: bigint): number {
 /** Spine's front-end borrow limit: 5 points under LLTV, so a new position is not liquidatable at once. */
 export const MAX_LTV_GAP = 0.05;
 export const maxLtv = (lltv: bigint) => Math.max(0, Number(lltv) / 1e18 - MAX_LTV_GAP);
+
+/**
+ * Force-withdraw (Vault V2 forceDeallocate): when a withdrawal is larger than what the vault can pay from idle cash and
+ * its liquidity market, a depositor can pull the rest out of the vault's other markets themselves. The vault charges a
+ * penalty on the amount pulled (set per adapter by the curator, max 2%), taken from the depositor's shares and left in
+ * the vault for the remaining depositors. Only unborrowed liquidity can be pulled.
+ */
+export type ForcePlan = {
+  normal: bigint; // what a plain withdraw can pay now
+  extra: bigint; // what force-withdraw could add from other markets
+  penaltyWad: bigint;
+  pulls: { market: VaultSnapshot["markets"][number]; amount: bigint }[];
+  fee: bigint; // penalty on this plan, in assets
+  max: bigint; // largest amount withdrawable with force-withdraw, after the fee
+  adapter?: Address;
+};
+export function forcePlan(snap: VaultSnapshot, amount: bigint, held: bigint): ForcePlan {
+  const ZERO = BigInt(0);
+  const WAD = BigInt(10) ** BigInt(18);
+  const normal = vaultLiquidity(snap);
+  const blue = snap.adapters.find((a) => a.isBlue);
+  const lp = decodeMarketData(snap.liquidityData);
+  const liqId = lp ? morphoMarketId(lp) : undefined;
+  const penaltyWad = blue?.forceDeallocatePenalty ?? ZERO;
+  const sources = snap.markets
+    .filter((m) => m.id !== liqId)
+    .map((m) => {
+      const free = m.totalSupplyAssets > m.totalBorrowAssets ? m.totalSupplyAssets - m.totalBorrowAssets : ZERO;
+      return { market: m, can: m.vaultSupply < free ? m.vaultSupply : free };
+    })
+    .filter((s) => s.can > ZERO)
+    .sort((a, b) => (a.can > b.can ? -1 : 1));
+  const extra = sources.reduce((s, x) => s + x.can, ZERO);
+  const feeOn = (x: bigint) => (x * penaltyWad + WAD - BigInt(1)) / WAD;
+  // Largest x with x <= normal + extra and x + fee(x - normal) <= held (one unit of slack per pull for rounding).
+  let max = held < normal ? held : normal;
+  if (held > normal && extra > ZERO) {
+    const byShares = ((held + (normal * penaltyWad) / WAD) * WAD) / (WAD + penaltyWad) - BigInt(sources.length);
+    const cap = normal + extra;
+    max = byShares < cap ? byShares : cap;
+    if (max < normal) max = held < normal ? held : normal;
+  }
+  const pulls: ForcePlan["pulls"] = [];
+  let need = amount > normal ? amount - normal : ZERO;
+  for (const s of sources) {
+    if (need <= ZERO) break;
+    const take = s.can < need ? s.can : need;
+    pulls.push({ market: s.market, amount: take });
+    need -= take;
+  }
+  const fee = pulls.reduce((s, p) => s + feeOn(p.amount), ZERO);
+  return { normal, extra, penaltyWad, pulls, fee, max, adapter: blue?.address };
+}
+
+/** One vault transaction (vault.multicall) that force-deallocates the plan's pulls into the vault, then withdraws `amount` to `receiver`. */
+export function forceWithdrawTx(snap: VaultSnapshot, plan: ForcePlan, amount: bigint, owner: Address, receiver: Address = owner): { to: Address; data: Hex } {
+  if (!plan.adapter) throw new Error("This vault has no Morpho market adapter");
+  const calls = [
+    ...plan.pulls.map((p) => encodeFunctionData({ abi: vaultV2Abi, functionName: "forceDeallocate", args: [plan.adapter!, marketData(p.market.params), p.amount, owner] })),
+    encodeFunctionData({ abi: vaultV2Abi, functionName: "withdraw", args: [amount, receiver, owner] }),
+  ];
+  return { to: snap.vault, data: encodeFunctionData({ abi: vaultV2Abi, functionName: "multicall", args: [calls] }) };
+}
