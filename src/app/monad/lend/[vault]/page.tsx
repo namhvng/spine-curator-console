@@ -39,7 +39,7 @@ export default function Lend({ params }: { params: Promise<{ vault: string }> })
             <div className="scroll"><table className="tb stack la"><thead><tr><th>Allocation</th><th>Weight</th><th>Amount</th><th>Share</th></tr></thead><tbody>
               <tr><td>Fixed-rate loans</td><td data-l="Weight">—</td><td data-l="Amount">{fa(v.totalDebt, d, s)}</td><td data-l="Share"><Meter f={share(v.totalDebt)} />{nf(share(v.totalDebt) * 100, 1)}%</td></tr>
               {v.subVaults.map((x) => <tr key={x.address}><td>{x.url ? <a href={x.url} target="_blank" rel="noreferrer">{x.name}</a> : x.name}{!x.active && <> <span className="tag">Off</span></>}</td><td data-l="Weight">{x.weight}</td><td data-l="Amount">{fa(x.assets, d, s)}</td><td data-l="Share"><Meter f={share(x.assets)} />{nf(share(x.assets) * 100, 1)}%</td></tr>)}
-              <tr><td>Held in the vault</td><td data-l="Weight">—</td><td data-l="Amount">{fa(loose, d, s)}</td><td data-l="Share"><Meter f={share(loose)} />{nf(share(loose) * 100, 1)}%</td></tr>
+              <tr><td>Idle</td><td data-l="Weight">—</td><td data-l="Amount">{fa(loose, d, s)}</td><td data-l="Share"><Meter f={share(loose)} />{nf(share(loose) * 100, 1)}%</td></tr>
             </tbody></table></div>
           </div>
           <div className="card">
