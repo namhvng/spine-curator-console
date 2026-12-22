@@ -4,7 +4,7 @@ import { serverClient } from "@/server/chain";
 import { allVaults } from "@/server/vaultList";
 import { readMany, readTokens } from "@/lib/reader";
 import { vaultV2Abi } from "@/lib/abis/vaultV2Abi";
-import { isListedVault } from "@/lib/listing";
+import { isListedRole, isListedVault } from "@/lib/listing";
 import { isAddr, json } from "@/server/http";
 
 export const maxDuration = 60;
@@ -30,7 +30,7 @@ export const GET = guarded("api_my_vaults", async (req: Request) => {
       r[2] === true && "Allocator",
       r[3] === true && "Sentinel",
     ].filter(Boolean) as string[];
-    return { address, roles, name: r[4] as string, symbol: r[5] as string, asset: r[6] as Address, totalAssets: r[7] as bigint | undefined, listed: isListedVault(address) };
+    return { address, roles, name: r[4] as string, symbol: r[5] as string, asset: r[6] as Address, totalAssets: r[7] as bigint | undefined, listed: isListedVault(address) || isListedRole(r[0], r[1]) };
   }).filter((x) => x.roles.length > 0 && x.asset);
   const tokens = await readTokens(client, mine.map((m) => m.asset));
   const out = mine

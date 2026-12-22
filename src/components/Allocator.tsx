@@ -114,7 +114,7 @@ export function AllocatorPanel({ snap }: { snap: VaultSnapshot }) {
   const paM = mById(paMarket);
   const [paFee, setPaFee] = useState(String(Number(snap.publicAllocator.penalty) / 1e16));
 
-  if (!blue) return <Note tone="warn">Add the Morpho market adapter to the vault first (Deploy &amp; markets, then Curator).</Note>;
+  if (!blue) return <Note tone="warn">Add the Morpho market adapter to the vault first (Markets &amp; setup).</Note>;
 
   return (
     <div className="vstack">

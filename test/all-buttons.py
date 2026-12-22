@@ -416,59 +416,36 @@ with sync_playwright() as p:
 
     # ---------- Deploy & markets: a fresh vault end to end ----------
     def d_all():
-        tab("Deploy & markets"); c = card("1. Create the vault")
-        c.locator("button:has-text('Use my wallet')").click()
-        field(c, "Asset").fill(USDC)
-        field(c, "Salt").fill("0x" + "%064x" % int(time.time()))
-        c.locator("button:has-text('Queue create vault')").click()
-        if not send("Deploy: create vault"): return
-        tab("Deploy & markets"); c = card("1. Create the vault")
-        c.locator("button:has-text('find and open the vault')").click()
-        pg.wait_for_timeout(1500)
+        pg.click("button:has-text('+ New vault')"); m = pg.locator(".modal")
+        m.locator("label.field:has-text('Name') input").fill("Deploy Test"); m.locator("label.field:has-text('Symbol') input").fill("dTEST")
+        m.locator("label.field:has-text('Asset') input").fill(USDC); pg.wait_for_timeout(1200)
+        m.locator("button:has-text('Create vault')").click()
+        pg.wait_for_function("() => { const li=[...document.querySelectorAll('.modal .steps li')]; return li.length && (li.every(x=>x.classList.contains('done')) || li.some(x=>x.classList.contains('fail'))) }", timeout=120000)
+        ok = m.locator(".steps li.fail").count() == 0
+        check("New vault pop-up: all steps done", ok, m.locator(".steps").inner_text().replace("\n", " ")[:200])
+        if not ok: return
+        m.locator("button:has-text('Open the vault')").click(); pg.wait_for_selector("text=Total assets", timeout=90000)
         nv = pg.locator(".ctl input").input_value()
-        check("Deploy: vault created and opened", nv.lower() != V.lower(), nv)
-        pg.wait_for_selector("text=Total assets", timeout=90000)
-        tab("Deploy & markets"); c = card("2. Roles")
-        c.locator("button:has-text('Queue: make')").click()
-        if send("Deploy: make me curator and allocator"):
-            check("Deploy: curator and allocator set on new vault", call(nv, "curator()(address)").lower() == D.lower() and call(nv, "isAllocator(address)(bool)", D) == "true")
-        tab("Deploy & markets"); c = card("3. Dead deposit")
-        field(c, "Shares to mint").fill("1000000000000")
-        c.locator("button:has-text('Queue approve + dead deposit')").click()
-        if send("Deploy: dead deposit", batch=False):
-            check("Deploy: dead deposit minted", int(call(nv, "totalSupply()(uint256)")) == 10**12)
-        tab("Deploy & markets"); c = card("4. Morpho market adapter")
-        c.locator("button:has-text('Queue create adapter')").click()
-        if send("Deploy: create adapter"):
-            tab("Deploy & markets"); t = card("4. Morpho market adapter").inner_text()
-            check("Deploy: adapter created", "not added yet" in t)
-            nad = re.search(r"0x[0-9a-fA-F]{4}…", t)
-            ad_addr = cast("call", ADDR["marketAdapterFactory"], "morphoMarketV1AdapterV2(address)(address)", nv).split(" ")[0]
-            tab("Curator"); c = card("Adapters and registry")
-            field(c, "Adapter").fill(ad_addr)
-            c.locator(".tl-buttons").nth(1).locator("button:has-text('Queue submit + execute')").click()
-            if send("Deploy: add adapter to new vault"):
-                check("Deploy: adapter added to new vault", call(nv, "adaptersLength()(uint256)") == "1")
-        tab("Deploy & markets"); c = card("5. Create a market")
+        check("New vault: name, roles, starting deposit, adapter on chain", "Deploy Test" in cast("call", nv, "name()(string)") and call(nv, "curator()(address)").lower() == D.lower()
+              and call(nv, "isAllocator(address)(bool)", D) == "true" and int(call(nv, "totalSupply()(uint256)")) == 10**12 and call(nv, "adaptersLength()(uint256)") == "1")
+        tab("Markets & setup"); c = card("4. Create a market")
         field(c, "Loan token").fill(USDC); field(c, "Collateral token").fill(WETH)
         field(c, "Oracle").fill(E["oracle"]); field(c, "IRM").fill(ADDR["adaptiveCurveIrm"]); field(c, "LLTV").select_option("77")
         pg.wait_for_selector("text=Oracle price", timeout=20000); pg.wait_for_timeout(800)
-        exists = "market exists" in c.inner_text()
-        if not exists:
-            c.locator("button:has-text('Queue create market')").click()
-            send("Deploy: create market")
-        check("Deploy: market WETH/USDC 77% exists", "market exists" in card("5. Create a market").inner_text() or exists)
-        c = card("5. Create a market")
+        if "market exists" not in c.inner_text():
+            c.locator("button:has-text('Queue create market')").click(); send("Setup: create market")
+        tab("Markets & setup"); c = card("4. Create a market")
+        check("Setup: market WETH/USDC 77% exists", "market exists" in c.inner_text())
         field(c, "Seed supply to 0x…dEaD").fill("1")
         c.locator("button:has-text('Queue market dead deposit')").click()
-        if send("Deploy: market dead deposit", batch=False):
-            check("Deploy: market seeded", True)
-        tab("Deploy & markets"); c = card("6. Connect the market to the vault")
+        if send("Setup: market dead deposit", batch=False):
+            check("Setup: market seeded", True)
+        tab("Markets & setup"); c = card("5. Connect the market to the vault")
         field(c, "Absolute cap").fill("10000")
         c.locator("button:has-text('Queue caps')").click()
-        if send("Deploy: connect caps"):
+        if send("Setup: connect caps"):
             tab("Curator"); cc = pick_cap("WETH/USDC 77%")
-            check("Deploy: market connected with 10,000 cap", "10,000" in cc.locator(".cap-now").first.inner_text())
+            check("Setup: market connected with 10,000 cap", "10,000" in cc.locator(".cap-now").first.inner_text())
         pg.screenshot(path=f"{SHOTS}/05-deploy.png", full_page=True)
     step("Deploy", d_all)
 

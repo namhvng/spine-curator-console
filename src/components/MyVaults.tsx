@@ -22,7 +22,7 @@ export function MyVaults({ account, current, onOpen }: { account?: Address; curr
     <Card title={<>Your vaults {rows.length > 0 && <span className="muted small">{rows.length} of {data?.scanned} vaults on RISE</span>}</>}>
       {isLoading && <p className="muted">Checking every Vault V2 on RISE for roles held by {short(account)}…</p>}
       {error && <p className="danger small">Couldn&apos;t load your vaults: {(error as Error).message}</p>}
-      {data && rows.length === 0 && <p className="muted">{short(account)} has no role on any of the {data.scanned} Vault V2s on RISE. Paste a vault address below, or create one in Deploy &amp; markets.</p>}
+      {data && rows.length === 0 && <p className="muted">{short(account)} has no role on any of the {data.scanned} Vault V2s on RISE. Paste a vault address below, or create one with + New vault.</p>}
       {rows.length > 0 && (
         <table className="table">
           <thead><tr><th>Vault</th><th>Total assets</th><th>Your roles</th><th /></tr></thead>

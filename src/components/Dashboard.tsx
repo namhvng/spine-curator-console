@@ -47,7 +47,7 @@ export function Dashboard({ snap }: { snap: VaultSnapshot }) {
 
       <Card title="Markets">
         {snap.markets.length === 0 ? (
-          <p className="muted">No markets connected yet. Add caps for a market in the Curator tab, or create one in Deploy & markets.</p>
+          <p className="muted">No markets connected yet. Add caps for a market in the Curator tab, or create one with + New vault.</p>
         ) : (
           <table className="table">
             <thead>
@@ -130,7 +130,7 @@ export function Dashboard({ snap }: { snap: VaultSnapshot }) {
 
       <Card title="Adapters">
         {snap.adapters.length === 0 ? (
-          <p className="muted">No adapters yet. Create the Morpho market adapter in Deploy & markets, then add it in the Curator tab.</p>
+          <p className="muted">No adapters yet. Create and connect the Morpho market adapter in Markets & setup.</p>
         ) : (
           snap.adapters.map((a) => (
             <div key={a.address} className="adapter">

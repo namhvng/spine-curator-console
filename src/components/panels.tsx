@@ -155,7 +155,7 @@ export function CuratorPanel({ snap, goTimelocks }: { snap: VaultSnapshot; goTim
         <Row><Field label="Adapter registry" grow hint="RISE RegistryList. Set it before adding adapters, then consider abdicating setAdapterRegistry."><AddressInput value={registry} onChange={setRegistry} /></Field></Row>
         <TimelockedButtons snap={snap} name="setAdapterRegistry" label={`Set adapter registry ${registry}`} inner={asAddress(registry) ? encVault("setAdapterRegistry", [asAddress(registry)]) : undefined} />
         <hr />
-        <Row><Field label="Adapter" grow hint="The Morpho market adapter created in Deploy & markets."><AddressInput value={adapter} onChange={setAdapter} /></Field></Row>
+        <Row><Field label="Adapter" grow hint="The Morpho market adapter created with the vault (or in Markets & setup)."><AddressInput value={adapter} onChange={setAdapter} /></Field></Row>
         <TimelockedButtons snap={snap} name="addAdapter" label={`Add adapter ${adapter}`} inner={asAddress(adapter) ? encVault("addAdapter", [asAddress(adapter)]) : undefined} />
         <TimelockedButtons snap={snap} name="removeAdapter" label={`Remove adapter ${adapter}`} inner={asAddress(adapter) ? encVault("removeAdapter", [asAddress(adapter)]) : undefined} />
         <hr />

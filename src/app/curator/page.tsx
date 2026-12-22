@@ -16,10 +16,11 @@ import { AllocatorPanel } from "@/components/Allocator";
 import { TimelocksPanel, pendingCounts } from "@/components/Timelocks";
 import { MyVaults } from "@/components/MyVaults";
 import { DeployPanel } from "@/components/Deploy";
+import { NewVaultButton } from "@/components/NewVault";
 import { QueuePanel } from "@/components/Queue";
 import { Badge, Button, Input, Note } from "@/components/ui";
 
-const TABS = ["Dashboard", "Timelocks", "Curator", "Allocator", "Sentinel", "Owner", "Deploy & markets"] as const;
+const TABS = ["Dashboard", "Timelocks", "Curator", "Allocator", "Sentinel", "Owner", "Markets & setup"] as const;
 type Tab = (typeof TABS)[number];
 
 function rolesOf(snap: VaultSnapshot | undefined, a?: string) {
@@ -54,7 +55,7 @@ export default function CuratorPage() {
   if (!mounted) return null;
   const roles = rolesOf(snap, address);
   const pc = pendingCounts(snap);
-  const needsVault = tab !== "Deploy & markets";
+  const needsVault = tab !== "Markets & setup";
 
   return (
     <div className="wrap console">
@@ -70,7 +71,8 @@ export default function CuratorPage() {
       <div className="ctl">
         <Input value={vaultIn} onChange={(e) => setVaultIn(e.target.value)} placeholder="Vault address 0x…" spellCheck={false} list="recent-vaults" invalid={vaultIn.length > 0 && !asAddress(vaultIn)} />
         <datalist id="recent-vaults">{recent.map((r) => <option key={r} value={r} />)}</datalist>
-        <Button kind="primary" disabled={!asAddress(vaultIn)} onClick={() => setVault(asAddress(vaultIn))}>Open</Button>
+        <Button disabled={!asAddress(vaultIn)} onClick={() => setVault(asAddress(vaultIn))}>Open</Button>
+        <NewVaultButton onCreated={(v) => { setVault(v); setTab("Dashboard"); }} />
         {vault && <Button onClick={() => qc.invalidateQueries()}>{isFetching ? "Refreshing…" : "Refresh"}</Button>}
         {vault && <Link className="btn" style={{ display: "inline-flex", alignItems: "center" }} href={`/vault/${vault}`}>User view</Link>}
         <Button kind="ghost" onClick={() => setShowSettings((s) => !s)}>Settings</Button>
@@ -103,7 +105,7 @@ export default function CuratorPage() {
 
       <div className="layout">
         <div className="console-main">
-          {needsVault && !vault && <Note>Pick one of your vaults above, paste a vault address, or create one in Deploy &amp; markets.</Note>}
+          {needsVault && !vault && <Note>Pick one of your vaults above, paste a vault address, or create one with + New vault.</Note>}
           {needsVault && vault && isLoading && <p className="muted">{progress || "Loading vault…"}</p>}
           {needsVault && error && <Note tone="danger">{(error as Error).message}</Note>}
           {snap && snap.vault.toLowerCase() !== vault?.toLowerCase() && null}
@@ -114,7 +116,7 @@ export default function CuratorPage() {
           {tab === "Allocator" && snap && <AllocatorPanel snap={snap} />}
           {tab === "Sentinel" && snap && <SentinelPanel snap={snap} />}
           {tab === "Owner" && snap && <OwnerPanel snap={snap} />}
-          {tab === "Deploy & markets" && <DeployPanel snap={snap} />}
+          {tab === "Markets & setup" && <DeployPanel snap={snap} />}
         </div>
         <QueuePanel vault={vault} />
       </div>
@@ -126,7 +128,7 @@ export default function CuratorPage() {
 function RoleNote({ tab, roles, snap }: { tab: Tab; roles: string[]; snap: VaultSnapshot }) {
   const noCurator = !snap.curator || /^0x0+$/i.test(snap.curator);
   if (noCurator && (tab === "Curator" || tab === "Allocator" || tab === "Timelocks")) {
-    return <Note tone="warn">This vault has no curator yet, so curator actions will fail. Set one in Deploy &amp; markets (step 2) or the Owner tab.</Note>;
+    return <Note tone="warn">This vault has no curator yet, so curator actions will fail. Set one in Markets &amp; setup (Roles) or the Owner tab.</Note>;
   }
   const need: Partial<Record<Tab, string[]>> = { Curator: ["Curator"], Allocator: ["Allocator"], Owner: ["Owner"], Sentinel: ["Sentinel", "Curator"] };
   const req = need[tab];

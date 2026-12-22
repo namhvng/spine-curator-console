@@ -1,37 +1,23 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Address, Hex, PublicClient } from "viem";
-import { encodeFunctionData, keccak256, toHex, zeroAddress } from "viem";
+import type { Address, PublicClient } from "viem";
+import { encodeFunctionData, zeroAddress } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 import { ADDR, DEAD, LLTV_OPTIONS } from "@/lib/config";
 import { encErc20, encMorpho, encVault, makeAction, VAULT_SELECTORS } from "@/lib/actions";
-import { vaultV2FactoryAbi } from "@/lib/abis/vaultV2FactoryAbi";
 import { adapterFactoryAbi } from "@/lib/abis/adapterFactoryAbi";
 import { morphoAbi } from "@/lib/abis/morphoAbi";
 import { oracleAbi } from "@/lib/abis/erc20Abi";
 import { adapterIdData, collateralIdData, marketIdData, morphoMarketId, type MarketParams } from "@/lib/ids";
 import { readMany, readTokens, type VaultSnapshot } from "@/lib/reader";
 import { asAddress, fmtAmount, pctToWad, safeParseUnits, isZero, short } from "@/lib/format";
-import { useStore } from "@/lib/store";
-import { AddressInput, Addr, Badge, Button, Card, Field, Flash, Input, KV, Note, Row, Select, useQueue } from "./ui";
+import { AddressInput, Addr, Badge, Button, Card, Field, Input, KV, Note, Row, Select, useQueue } from "./ui";
 
 export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
   const client = usePublicClient() as PublicClient | undefined;
   const { address: me } = useAccount();
-  const setVault = useStore((s) => s.setVault);
-  const { queue, flash } = useQueue();
-
-  // ---- vault ----
-  const [owner, setOwner] = useState("");
-  const [asset, setAsset] = useState("");
-  const [salt, setSalt] = useState(() => keccak256(toHex(`${Date.now()}-${Math.random()}`)));
-  const [lookup, setLookup] = useState<string>("");
-  const assetInfo = useQuery({
-    queryKey: ["tok", asset],
-    enabled: Boolean(client && asAddress(asset)),
-    queryFn: async () => (await readTokens(client!, [asAddress(asset)!]))[asset.trim().toLowerCase()],
-  });
+  const { queue } = useQueue();
 
   // ---- adapter ----
   const vault = snap?.vault;
@@ -82,31 +68,8 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
 
   return (
     <div className="grid">
-      <Card title="1. Create the vault" right={<Flash text={flash} />}>
-        <p className="muted small">VaultV2Factory <Addr a={ADDR.vaultV2Factory} />. The owner can be your deployer wallet for setup; hand it to DACM&apos;s Owner multisig in the Owner tab when done.</p>
-        <Row>
-          <Field label="Owner" grow><AddressInput value={owner} onChange={setOwner} /></Field>
-          {me && <Button kind="ghost" onClick={() => setOwner(me)}>Use my wallet</Button>}
-        </Row>
-        <Row>
-          <Field label="Asset (USDC on RISE)" grow hint={assetInfo.data ? `${assetInfo.data.symbol}, ${assetInfo.data.decimals} decimals` : "The vault asset can never be changed. Confirm the canonical USDC address."}>
-            <AddressInput value={asset} onChange={setAsset} />
-          </Field>
-        </Row>
-        <Row><Field label="Salt" grow><Input value={salt} onChange={(e) => setSalt(e.target.value as Hex)} spellCheck={false} /></Field></Row>
-        <Button kind="primary" disabled={!asAddress(owner) || !asAddress(asset) || !/^0x[0-9a-fA-F]{64}$/.test(salt)} onClick={() => {
-          queue(makeAction(`Create vault (owner ${owner.slice(0, 8)}…, asset ${assetInfo.data?.symbol ?? asset.slice(0, 8)})`, ADDR.vaultV2Factory, encodeFunctionData({ abi: vaultV2FactoryAbi, functionName: "createVaultV2", args: [asAddress(owner)!, asAddress(asset)!, salt as Hex] }), "Anyone"));
-        }}>Queue create vault</Button>
-        <Row>
-          <Button kind="ghost" disabled={!client || !asAddress(owner) || !asAddress(asset)} onClick={async () => {
-            const [addr] = await readMany(client!, [{ address: ADDR.vaultV2Factory, abi: vaultV2FactoryAbi, functionName: "vaultV2", args: [asAddress(owner), asAddress(asset), salt] }]);
-            if (addr && !isZero(addr)) { setLookup(addr); setVault(addr); } else setLookup("not created yet");
-          }}>After it&apos;s mined: find and open the vault</Button>
-          {lookup && <span className="small">{lookup.startsWith("0x") ? <>Opened <Addr a={lookup} /></> : lookup}</span>}
-        </Row>
-      </Card>
-
-      <Card title="2. Roles">
+      <p className="muted small" style={{ gridColumn: "1 / -1", margin: 0 }}>To create a new vault, use <b>+ New vault</b> at the top. These steps finish setting up the open vault and add markets to it.</p>
+      <Card title="1. Roles">
         {!snap ? <p className="muted">Open a vault first.</p> : (() => {
           const meL = me?.toLowerCase();
           const isOwner = !!meL && snap.owner?.toLowerCase() === meL;
@@ -138,7 +101,7 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         })()}
       </Card>
 
-      <Card title="3. Dead deposit">
+      <Card title="2. Starting deposit">
         {!snap ? <p className="muted">Open a vault first.</p> : (
           <>
             <p className="muted small">The vault&apos;s first transaction: mint shares to 0x…dEaD so the share price can&apos;t be manipulated. Use the share amount from Morpho&apos;s Vault V2 dead-deposit guide for a {snap.asset.decimals}-decimal asset.</p>
@@ -152,7 +115,7 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         )}
       </Card>
 
-      <Card title="4. Morpho market adapter">
+      <Card title="3. Morpho market adapter">
         {!snap ? <p className="muted">Open a vault first.</p> : (
           <>
             <p className="muted small">One adapter per vault connects it to Morpho Blue markets. Factory <Addr a={ADDR.marketAdapterFactory} />.</p>
@@ -166,7 +129,7 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         )}
       </Card>
 
-      <Card title="5. Create a market">
+      <Card title="4. Create a market">
         <p className="muted small">Morpho <Addr a={ADDR.morpho} />. Market parameters are permanent.</p>
         <Row><Field label="Loan token" grow hint={snap ? `Defaults to the vault asset (${snap.asset.symbol})` : undefined}><AddressInput value={loan} onChange={setLoan} placeholder={snap?.asset.address ?? "0x…"} /></Field></Row>
         <Row><Field label="Collateral token" grow><AddressInput value={coll} onChange={setColl} /></Field></Row>
@@ -198,7 +161,7 @@ export function DeployPanel({ snap }: { snap?: VaultSnapshot }) {
         </Row>
       </Card>
 
-      <Card title="6. Connect the market to the vault">
+      <Card title="5. Connect the market to the vault">
         {!snap || !blue || isZero(blue) ? <p className="muted">Open a vault with its Morpho market adapter first.</p> : !mp ? <p className="muted">Fill in the market above.</p> : (
           <>
             <p className="muted small">Raises the three caps for this market: adapter, collateral and market. Relative caps go to 100%.</p>

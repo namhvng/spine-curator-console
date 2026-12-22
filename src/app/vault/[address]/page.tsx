@@ -7,7 +7,7 @@ import { encodeFunctionData, formatUnits, parseUnits, zeroAddress } from "viem";
 import { vaultV2Abi } from "@/lib/abis/vaultV2Abi";
 import { erc20Abi } from "@/lib/abis/erc20Abi";
 import { decodeMarketData, morphoMarketId } from "@/lib/ids";
-import { isListedVault, useVault, useVaultPosition } from "@/lib/useLending";
+import { isListed, useVault, useVaultPosition } from "@/lib/useLending";
 import { depositCapacity, previewShares, vaultApy, vaultLiquidity } from "@/lib/user";
 import { useStore } from "@/lib/store";
 import { useTxFlow, type Step } from "@/lib/useTxFlow";
@@ -291,7 +291,7 @@ function VaultView({ snap }: { snap: VaultSnapshot }) {
               <Box l="Asset"><Tk s={a.symbol} /></Box>
               <Box l="Vault address"><a href={`${EXPLORER}/address/${snap.vault}`} target="_blank" rel="noreferrer"><code>{shortAddr(snap.vault)}</code></a></Box>
               <Box l="Version">Morpho Vault V2</Box>
-              <Box l="Curator"><CuratorCell z={18} listed={isListedVault(snap.vault)} curator={snap.curator} /></Box>
+              <Box l="Curator"><CuratorCell z={18} listed={isListed(snap)} curator={snap.curator} /></Box>
               <Box l="Owner"><code>{shortAddr(snap.owner)}</code></Box>
               <Box l="Performance fee">{lp(Number(snap.performanceFee) / 1e18)}</Box>
               <Box l="Management fee">{pct((Number(snap.managementFee) / 1e18) * 31_536_000, 2)} / yr</Box>

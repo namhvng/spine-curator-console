@@ -7,18 +7,25 @@ import { readVault, type VaultSnapshot } from "./reader";
 import { readBorrowPosition, readMarketDetail, readVaultUser, type MarketDetail } from "./user";
 import { useStore } from "./store";
 import { useApi } from "./api";
-import { CONFIG_MARKETS, CONFIG_VAULTS, ONLY_LISTED, isListedVault } from "./listing";
-export { CONFIG_MARKETS, CONFIG_VAULTS, ONLY_LISTED, isListedVault };
+import { CONFIG_MARKETS, CONFIG_VAULTS, ONLY_LISTED, isListed, isListedVault } from "./listing";
+export { CONFIG_MARKETS, CONFIG_VAULTS, ONLY_LISTED, isListed, isListedVault };
 
 
 const uniq = <T extends string>(xs: T[]) => [...new Map(xs.map((x) => [x.toLowerCase(), x])).values()];
 
 
+/** Vaults run by NEXT_PUBLIC_CURATORS (plus NEXT_PUBLIC_VAULTS), found on chain by the server, with the markets they cap. */
+export function useListedVaults() {
+  const { data } = useApi<{ vaults: { address: Address; markets: Hex[] }[] }>("/api/listed-vaults", 60_000);
+  return data?.vaults ?? [];
+}
+
 /** Listed vaults first, then any the visitor opened, then every Vault V2 the indexer found on RISE. */
 export function useVaultAddresses() {
   const userVaults = useStore((s) => s.userVaults);
   const { data } = useApi<{ vaults: { address: Address }[] }>(ONLY_LISTED ? undefined : "/api/vaults", 120_000);
-  if (ONLY_LISTED) return uniq([...CONFIG_VAULTS]);
+  const listed = useListedVaults();
+  if (ONLY_LISTED) return uniq([...CONFIG_VAULTS, ...listed.map((v) => v.address)]);
   return uniq([...CONFIG_VAULTS, ...userVaults, ...(data?.vaults ?? []).slice(0, 30).map((v) => v.address)]);
 }
 
@@ -49,7 +56,8 @@ export function useVaults() {
     })),
   });
   const userVaults = useStore((st) => st.userVaults);
-  const chosen = (a: string) => isListedVault(a) || userVaults.some((u) => u.toLowerCase() === a.toLowerCase());
+  const listedSet = new Set(useListedVaults().map((v) => v.address.toLowerCase()));
+  const chosen = (a: string) => isListedVault(a) || listedSet.has(a.toLowerCase()) || userVaults.some((u) => u.toLowerCase() === a.toLowerCase());
   // Vaults the indexer found on their own are only shown once they look set up (known asset, a curator).
   const usable = (v: VaultSnapshot) => chosen(v.vault) || (v.asset.symbol !== "?" && v.curator !== zeroAddress);
   const vaults = qs.map((q) => q.data).filter((x): x is VaultSnapshot => Boolean(x) && usable(x!));
@@ -73,7 +81,8 @@ export function useMarkets() {
   const { vaults, loading } = useVaults();
   const userMarkets = useStore((s) => s.userMarkets);
   const { data } = useApi<{ markets: { id: Hex }[] }>(ONLY_LISTED ? undefined : "/api/markets", 120_000);
-  const ids = ONLY_LISTED ? uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS]) : uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS, ...userMarkets, ...(data?.markets ?? []).map((m) => m.id)]);
+  const capped = useListedVaults().flatMap((v) => v.markets);
+  const ids = ONLY_LISTED ? uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...capped, ...CONFIG_MARKETS]) : uniq([...vaults.flatMap((v) => v.markets.map((m) => m.id)), ...CONFIG_MARKETS, ...userMarkets, ...(data?.markets ?? []).map((m) => m.id)]);
   const qs = useQueries({
     queries: ids.map((id) => ({
       queryKey: ["user-market", id.toLowerCase()],
