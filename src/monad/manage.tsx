@@ -213,6 +213,17 @@ export function Routing({ v }: { v: Vault }) {
     })),
   });
   const dests = [...(aave.data ?? []), ...(morpho.data ?? [])];
+  const ids = dests.map((m) => m.address.toLowerCase()).sort().join();
+  const merkl = useQuery({
+    queryKey: ["merkl", ids], enabled: Boolean(ids), staleTime: 300_000, placeholderData: (p) => p,
+    queryFn: async () => (await fetchJson<{ rewards: Record<string, { apr: number; tokens: string[] }> }>(`/monad/api/merkl?vaults=${ids}`)).rewards,
+  });
+  const rate = (a: string) => {
+    const m = dests.find((x) => x.address.toLowerCase() === a.toLowerCase());
+    if (!m || m.apy === null) return "—";
+    const own = m.apy * 100, w = merkl.data?.[a.toLowerCase()], kind = m.live ? "now" : "7-day average";
+    return <><span className="green">{nf(own + (w?.apr ?? 0))}%</span><br /><small className="mute">{w && w.apr >= 0.005 ? `${nf(own)}% ${kind} + ${nf(w.apr)}% ${w.tokens.join(", ") || "rewards"}` : `${kind[0].toUpperCase()}${kind.slice(1)}${merkl.error ? ", rewards not loaded" : ""}`}</small></>;
+  };
   const waiting = morpho.isPending || aave.isPending, failed = [morpho.error && "Morpho", aave.error && "Aave"].filter(Boolean).join(" and ");
   const [find, setFind] = useState("");
   const isIn = (a: string) => rows.some((r) => r.address.toLowerCase() === a.toLowerCase());
@@ -242,8 +253,8 @@ export function Routing({ v }: { v: Vault }) {
   return (
     <div className="mgap"><div className="card">
       <div className="mhead"><div><h2>Where idle {v.asset.symbol} earns</h2><p>Weights are whole numbers that add up to 100.</p></div><span className={`tag ${total === 100 ? "g" : "a"}`}>Total {total}</span></div>
-      {rows.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Destination</th><th>Holds</th><th>Can pay out now</th><th>Weight</th><th></th></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.address}><td><span className="asset">{dests.filter((m) => m.address.toLowerCase() === r.address.toLowerCase()).map((m) => <TokenIcon key={m.address} t={m.from} z={24} />)}<span>{r.name} <Addr a={r.address} /></span></span>{!r.now && <span className="tag v">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{canPay(r) !== undefined ? fa(canPay(r)!, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <><button className="sbtn" onClick={() => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`))}>Turn {r.now.active ? "off" : "on"}</button> <button className="sbtn r" onClick={() => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`))}>Remove</button></> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
+      {rows.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Destination</th><th>APY</th><th>Holds</th><th>Can pay out now</th><th>Weight</th><th></th></tr></thead><tbody>
+        {rows.map((r) => <tr key={r.address}><td><span className="asset">{dests.filter((m) => m.address.toLowerCase() === r.address.toLowerCase()).map((m) => <TokenIcon key={m.address} t={m.from} z={24} />)}<span>{r.name} <Addr a={r.address} /></span></span>{!r.now && <span className="tag v">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="APY">{rate(r.address)}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{canPay(r) !== undefined ? fa(canPay(r)!, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <><button className="sbtn" onClick={() => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`))}>Turn {r.now.active ? "off" : "on"}</button> <button className="sbtn r" onClick={() => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`))}>Remove</button></> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
       </tbody></table></div> : <Empty><b>No destinations yet.</b>Idle {v.asset.symbol} stays in the vault and earns nothing.</Empty>}
       <div className="mact" style={{ paddingTop: 14 }}><button className="btn btn-primary" disabled={!changed.length || !valid} onClick={save}>Add to changes</button>{changed.length > 0 && !valid && <span className="err">{total !== 100 ? `Weights add up to ${total}, not 100` : "Every weight must be a whole number above 0"}</span>}</div>
     </div>
@@ -251,10 +262,10 @@ export function Routing({ v }: { v: Vault }) {
         <div className="mhead"><div><h2>Add a destination</h2><p>{v.asset.symbol} vaults listed by Morpho on Monad{aave.data?.length ? ", and Aave's lending pool" : ""}.</p></div></div>
         <div className="tbar"><SearchBox value={find} onChange={setFind} placeholder="Search name or address" label="Search destinations" /></div>
         {offered.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Vault</th><th>APY</th><th>Deposits</th><th>Can be withdrawn now</th><th></th></tr></thead><tbody>
-          {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={m.from} z={24} /><span>{m.name} <Addr a={m.address} /></span></span></td><td data-l="APY">{m.apy === null ? "—" : <><span className="green">{nf(m.apy * 100)}%</span><br /><small className="mute">{m.live ? "Now" : "Last 7 days"}</small></>}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a">{m.closed}</span> : <button className="sbtn p" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
+          {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={m.from} z={24} /><span>{m.name} <Addr a={m.address} /></span></span></td><td data-l="APY">{rate(m.address)}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a">{m.closed}</span> : <button className="sbtn p" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
         </tbody></table></div> : <Empty><b>{waiting ? "Loading destinations…" : failed ? `${failed} did not answer. Reload to try again.` : find ? "No match." : `No more ${v.asset.symbol} destinations on Monad.`}</b></Empty>}
         {failed && offered.length > 0 && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>{failed} did not answer, so its destinations are missing. Reload to try again.</p>}
-        <p className="note" style={{ margin: "12px 16px 14px" }}>Adding a destination takes all routed {v.asset.symbol} out and puts it back in, so it fails if a current destination cannot pay out in full.</p>
+        <p className="note" style={{ margin: "12px 16px 14px" }}>Adding a destination takes all routed {v.asset.symbol} out and puts it back in, so it fails if a current destination cannot pay out in full. Reward tokens such as WMON go to the vault, and the owner has to pass them on to lenders.</p>
       </div></div>
   );
 }
