@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { decodeEventLog, encodeFunctionData, isAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { Kv, nf } from "@/components/spine/kit";
-import { Addr, fetchJson, Net, Steps, TokenIcon, txError, useBackend, useClient, useGate, useMonad, useNow, useRun } from "@/monad/app";
-import { A, DEBT_FEED_HEARTBEAT, factoryAbi, feedStale, MAX_DELAY_DEFAULT, readFeeds, readTokens, span } from "@/monad/core";
+import { Addr, Net, Steps, TokenIcon, txError, useBackend, useClient, useGate, useMonad, useNow, useRun } from "@/monad/app";
+import { A, ASSETS, DEBT_FEED_HEARTBEAT, factoryAbi, feedStale, MAX_DELAY_DEFAULT, readFeeds, readTokens, span } from "@/monad/core";
 import { addrBad, F, num } from "@/monad/form";
 
 export default function Create() {
@@ -19,10 +19,9 @@ export default function Create() {
   const now = useNow();
   const gate = useGate();
   const r = useRun();
-  const [f, setF] = useState({ name: "SharpByte AUSD", symbol: "sbfAUSD", owner: "", asset: A.ausd as string, feed: A.ausdFeed as string, days: String(MAX_DELAY_DEFAULT / 86400) });
+  const [f, setF] = useState({ name: "", symbol: "", owner: "", asset: "", feed: "", days: String(MAX_DELAY_DEFAULT / 86400) });
   const [dry, setDry] = useState("");
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setDry(""); };
-  useEffect(() => { if (address) setF((x) => (x.owner ? x : { ...x, owner: address })); }, [address]);
   const okAsset = isAddress(f.asset), okFeed = isAddress(f.feed), okOwner = isAddress(f.owner);
   const info = useQuery({
     queryKey: ["create", f.asset, f.feed, f.owner], enabled: okAsset,
@@ -31,11 +30,7 @@ export default function Create() {
       return { token: t[f.asset.toLowerCase()], feed: p, contract: Boolean(code && code !== "0x") };
     },
   });
-  const pick = async (a: string) => {
-    set("asset")(a);
-    const j = await fetchJson<{ oracles: { address: string }[] }>(`/monad/api/spine?kind=oracle&address=${a}`).catch(() => ({ oracles: [] }));
-    set("feed")(j.oracles[0]?.address ?? "");
-  };
+  const pick = (a: (typeof ASSETS)[number]) => { setF((x) => ({ ...x, asset: a.address, feed: a.feed })); setDry(""); };
   const delay = Math.round(num(f.days) * 86400);
   const ready = f.name.trim() && f.symbol.trim() && okAsset && okFeed && okOwner && delay > 0 && info.data?.feed?.price;
   const data = () => encodeFunctionData({ abi: factoryAbi, functionName: "createSpineVault", args: [f.owner as Address, f.asset as Address, f.name.trim(), f.symbol.trim(), { priceFeed: f.feed as Address, heartbeat: DEBT_FEED_HEARTBEAT }, BigInt(delay)] });
@@ -47,7 +42,7 @@ export default function Create() {
       try {
         const e = decodeEventLog({ abi: factoryAbi, data: l.data, topics: l.topics });
         open(e.args.spineVaultAddress);
-        router.push(`/monad/launch?vault=${e.args.spineVaultAddress}`);
+        router.push(`/monad/vaults/launch?vault=${e.args.spineVaultAddress}`);
       } catch { /* another event */ }
     }
   });
@@ -59,17 +54,16 @@ export default function Create() {
       <div className="split">
         <div className="card">
           <div className="mform">
-            <F label="Vault name" value={f.name} onChange={set("name")} /><F label="Share token symbol" value={f.symbol} onChange={set("symbol")} />
-            <F wide label="Owner" value={f.owner} onChange={set("owner")} placeholder="0x… your Safe on Monad" bad={addrBad(f.owner)} hint={okOwner && info.data ? (info.data.contract ? "✓ This is a contract, such as a Safe." : "This is a single-key wallet. Use a Safe for a real launch.") : "Can be a Safe, even if another wallet sends this transaction."} />
-            <div className="wide"><span>Deposit asset</span><div className="tl-buttons" style={{ margin: 0 }}>{(backend?.tokens ?? []).filter((t) => !/^PT-/.test(t.symbol)).map((t) => <button key={t.address} className={`btn ${t.address.toLowerCase() === f.asset.toLowerCase() ? "btn-primary" : ""}`} onClick={() => pick(t.address)}><span className="asset" style={{ gap: 6 }}><TokenIcon t={{ symbol: t.symbol, icon: t.iconUrl }} z={18} />{t.symbol}</span></button>)}</div></div>
-            <F wide label="Asset address" value={f.asset} onChange={set("asset")} bad={addrBad(f.asset)} /><F wide label="Asset price feed" value={f.feed} onChange={set("feed")} bad={addrBad(f.feed)} />
+            <F label="Vault name" placeholder="e.g. AUSD Vault" value={f.name} onChange={set("name")} /><F label="Share token symbol" placeholder="e.g. spAUSD" value={f.symbol} onChange={set("symbol")} />
+            <F wide label="Owner" value={f.owner} onChange={set("owner")} placeholder="0x… your Safe on Monad" bad={addrBad(f.owner)} hint={okOwner && info.data ? (info.data.contract ? "✓ This is a contract, such as a Safe." : "This is a single-key wallet. Use a Safe for a real launch.") : address ? <button className="link" onClick={() => set("owner")(address)}>Use my connected wallet</button> : "Can be a Safe, even if another wallet sends this transaction."} />
+            <div className="wide"><span>Deposit asset</span><div className="tl-buttons" style={{ margin: 0 }}>{ASSETS.map((t) => <button key={t.address} aria-pressed={t.address === f.asset} className={`btn ${t.address === f.asset ? "btn-primary" : ""}`} onClick={() => pick(t)}><span className="asset" style={{ gap: 6 }}><TokenIcon t={{ symbol: t.label, icon: t.iconUrl }} z={18} />{t.label}</span></button>)}</div></div>
             <F label="Longest delay allowed" unit="days" value={f.days} onChange={set("days")} bad={!(delay > 0) && "Enter a number of days"} hint="Limits every timelock, for good. It cannot be changed later." />
           </div>
         </div>
         <aside className="card panel">
-          <Kv k="Asset" v={info.data?.token.symbol ?? "—"} /><Kv k="Feed" v={p?.description ?? "—"} /><Kv k="Price" v={p?.price ? `$${nf(p.price, 4)}` : info.isFetching ? "Reading…" : "No price"} />
-          <Kv k="Updated" v={p?.updatedAt ? <span className={feedStale(p, now) ? "red" : ""}>{span(Math.max(1, now - p.updatedAt))} ago</span> : "—"} /><Kv k="Heartbeat" v={span(DEBT_FEED_HEARTBEAT)} /><Kv k="Factory" v={<Addr a={A.factory} />} />
-          <button className="go sec" style={{ background: "var(--vbg)", color: "var(--vio)" }} disabled={!ready} onClick={test}>Dry run</button>
+          <Kv k="Asset" v={info.data ? <>{info.data.token.symbol} <Addr a={f.asset} /></> : "—"} /><Kv k="Price feed" v={p ? <>{p.description} <Addr a={f.feed} /></> : "—"} /><Kv k="Price" v={p?.price ? `$${nf(p.price, 4)}` : !f.asset ? "—" : info.isFetching ? "Reading…" : "No price"} />
+          <Kv k="Updated" v={p?.updatedAt ? <span className={feedStale(p, now) ? "red" : ""}>{span(Math.max(1, now - p.updatedAt))} ago</span> : "—"} /><Kv k="Price may be up to" v={`${DEBT_FEED_HEARTBEAT / 3600} hours old`} /><Kv k="Factory" v={<Addr a={A.factory} />} />
+          <button className="go sec" style={ready ? { background: "var(--vbg)", color: "var(--vio)" } : undefined} disabled={!ready} onClick={test}>Dry run</button>
           {dry && <p className={`small ${dry[0] === "✓" ? "green" : dry[0] === "✕" ? "red" : "mute"}`}>{dry}</p>}
           <button className="go" disabled={gate.ready && (!ready || r.busy)} onClick={gate.ready ? go : gate.act}>{gate.ready ? (r.busy ? "Working…" : "Create vault") : gate.label}</button>
           <Steps r={r} />

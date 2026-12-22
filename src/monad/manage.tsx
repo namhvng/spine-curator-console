@@ -5,7 +5,7 @@ import { encodeFunctionData, formatUnits, isAddress, isAddressEqual, maxUint256,
 import { useAccount } from "wagmi";
 import { Empty, fa, Kv, Meter, nf, pct } from "@/components/spine/kit";
 import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
-import { abiOf, changeCall, describeCall, feedStale, LOCKS, lockKey, many, readTokens, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type Offer, type Vault, type Which } from "./core";
+import { abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, LOCKS, lockKey, many, readTokens, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type Offer, type Vault, type Which } from "./core";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
 const Z = BigInt(0);
@@ -72,7 +72,8 @@ function CollateralForm({ v, c, done }: { v: Vault; c?: Collateral; done: () => 
   const [f, setF] = useState({ token: c?.token.address ?? "", feed: c?.feed.address ?? "", hb: c ? String(c.feed.heartbeat) : "", ltv: c ? String(c.ltv / 100) : "", soft: c ? String(c.softLltv / 100) : "", lltv: c ? String(c.lltv / 100) : "", pen: c ? String(c.liqPenalty / 100) : "", limit: c && c.borrowLimit < maxUint256 / BigInt(2) ? formatUnits(c.borrowLimit, v.asset.decimals) : "" });
   const set = (k: keyof typeof f) => (x: string) => setF((y) => ({ ...y, [k]: x }));
   const feed = useQuery({ queryKey: ["oracle", f.token], enabled: isAddress(f.token), queryFn: () => fetchJson<{ oracles: { address: string; heartBeat: number }[] }>(`/monad/api/spine?kind=oracle&address=${f.token}`) });
-  const known = feed.data?.oracles[0];
+  const std = ASSETS.find((a) => a.address.toLowerCase() === f.token.toLowerCase());
+  const known = feed.data?.oracles[0] ?? (std && !feed.isLoading ? { address: std.feed, heartBeat: DEBT_FEED_HEARTBEAT } : undefined);
   const t = useQuery({ queryKey: ["tok", f.token], enabled: isAddress(f.token), queryFn: async () => (await readTokens(client, [f.token as Address], b))[f.token.toLowerCase()] });
   const [ltv, soft, lltv, pen] = [bps(f.ltv), bps(f.soft), bps(f.lltv), bps(f.pen)];
   const limit = amount(f.limit, v.asset.decimals), hb = num(f.hb);
@@ -84,7 +85,7 @@ function CollateralForm({ v, c, done }: { v: Vault; c?: Collateral; done: () => 
       <div className="mform">
         {!c && <div className="wide"><span>Token</span><div className="tl-buttons" style={{ margin: 0 }}>{(b?.tokens ?? []).filter((x) => x.address.toLowerCase() !== v.asset.address.toLowerCase()).map((x) => <button key={x.address} className={`btn ${x.address.toLowerCase() === f.token.toLowerCase() ? "btn-primary" : ""}`} onClick={() => set("token")(x.address)}>{x.symbol}</button>)}</div></div>}
         {!c && <F wide label="Token address" value={f.token} onChange={set("token")} bad={addrBad(f.token)} hint={t.data ? `${t.data.symbol}, ${t.data.decimals} decimals` : undefined} />}
-        <F wide label="Price feed" value={f.feed} onChange={set("feed")} bad={addrBad(f.feed)} hint={known && known.address.toLowerCase() !== f.feed.toLowerCase() ? <button className="link" onClick={() => setF((y) => ({ ...y, feed: known.address, hb: String(known.heartBeat) }))}>Use Spine&apos;s feed for this token</button> : undefined} />
+        <F wide label="Price feed" value={f.feed} onChange={set("feed")} bad={addrBad(f.feed)} hint={known && known.address.toLowerCase() !== f.feed.toLowerCase() ? <button className="link" onClick={() => setF((y) => ({ ...y, feed: known.address, hb: String(known.heartBeat) }))}>Use the known feed for this token</button> : undefined} />
         <F label="Heartbeat" unit="seconds" value={f.hb} onChange={set("hb")} bad={hbBad} /><F label="Max LTV" unit="%" value={f.ltv} onChange={set("ltv")} /><F label="Soft liquidation LTV" unit="%" value={f.soft} onChange={set("soft")} bad={order} /><F label="Liquidation LTV" unit="%" value={f.lltv} onChange={set("lltv")} />
         <F label="Liquidation penalty" unit="%" value={f.pen} onChange={set("pen")} /><F label="Borrow limit" unit={v.asset.symbol} value={f.limit} onChange={set("limit")} hint="Across all its markets" />
       </div>
@@ -180,7 +181,7 @@ export function Routing({ v }: { v: Vault }) {
   const live = v.subVaults, rows = [...live.map((s) => ({ address: s.address, name: s.name, now: s as typeof s | undefined })), ...extra.map((e) => ({ ...e, now: undefined }))];
   const val = (r: (typeof rows)[number]) => w[r.address] ?? String(r.now?.weight ?? "");
   const total = rows.filter((r) => r.now?.active !== false).reduce((s, r) => s + (num(val(r)) || 0), 0);
-  const suggested = (b?.subVaults ?? []).filter((s) => !rows.some((r) => r.address.toLowerCase() === s.address.toLowerCase()));
+  const suggested = (b?.subVaults ?? []).filter((s) => (!s.debtAddress || isAddressEqual(s.debtAddress, v.asset.address)) && !rows.some((r) => r.address.toLowerCase() === s.address.toLowerCase()));
   const addRow = async (a: string, name?: string) => {
     setMsg("");
     const [asset, n] = await many(client, ["asset", "name"].map((functionName) => ({ address: a as Address, abi: vaultAbi, functionName })));

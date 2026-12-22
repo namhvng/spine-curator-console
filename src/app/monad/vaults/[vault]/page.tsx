@@ -26,7 +26,7 @@ export default function Manage({ params }: { params: Promise<{ vault: string }> 
   return (
     <section className="page wrap">
       <Link className="back" href="/monad/vaults">← Vaults</Link>
-      <div className="dh"><div className="l"><TokenIcon t={v.asset} z={44} /><div><h1>{v.name} <span className="tk">{v.symbol}</span></h1><div className="meta"><Curator v={v} /> Vault <Addr a={v.address} /> Controller <Addr a={v.controller} />{v.paused && <span className="tag r">Vault paused</span>}{v.controllerPaused && <span className="tag r">Controller paused</span>}</div></div></div><a className="btn" href={`/monad/launch?vault=${v.address}`}>Launch guide</a></div>
+      <div className="dh"><div className="l"><TokenIcon t={v.asset} z={44} /><div><h1>{v.name} <span className="tk">{v.symbol}</span></h1><div className="meta"><Curator v={v} /> Vault <Addr a={v.address} /> Controller <Addr a={v.controller} />{v.paused && <span className="tag r">Vault paused</span>}{v.controllerPaused && <span className="tag r">Controller paused</span>}</div></div></div><a className="btn" href={`/monad/vaults/launch?vault=${v.address}`}>Launch guide</a></div>
       <div className="card" style={{ marginBottom: 16 }}>
         <Stats items={[["Total deposits", fa(v.totalAssets, v.asset.decimals, v.asset.symbol)], ["Lent out", fa(v.totalDebt, v.asset.decimals, v.asset.symbol)], ["Available", fa(v.available, v.asset.decimals, v.asset.symbol)], ["Share price", nf(v.sharePrice, 6)]]} />
         <Tabs value={tab} options={TABS} onChange={go} />

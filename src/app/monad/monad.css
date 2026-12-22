@@ -23,5 +23,7 @@
 @media(max-width:600px){.mstep{grid-template-columns:34px minmax(0,1fr)}.mstep>.btn,.mstep>a.btn{grid-column:2;justify-self:start}}
 .monad a.btn{display:inline-flex;align-items:center}
 main:has(.mtray){padding-bottom:440px!important}
+.monad .split>.card{margin-top:0}
+.monad .subtabs{padding:0;margin:0 0 16px}.monad .subtabs a{flex:none;padding:12px 2px;font-size:14px;color:var(--mute);border-bottom:2px solid transparent}.monad .subtabs a.on{color:var(--ink);font-weight:500;border-bottom-color:var(--vl)}
 .monad .pills a,.monad .tabs button{flex:none}
 @media(max-width:600px){.monad .pills{order:3;width:100%}}

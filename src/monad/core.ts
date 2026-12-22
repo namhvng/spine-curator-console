@@ -14,11 +14,21 @@ export const A = {
   controllerFactory: "0x766907f58c99D4c0eEFaC6755f03A857fF0E7736",
   managers: "0x14363a1Ad9988878505d5DdEcEeB58cf07c1B95E",
   ausd: "0x00000000eFE302BEAA2b3e6e1b18d08D69a9012a",
-  ausdFeed: "0xe20751c7b5867bcbef815ffc1b284c3f412a9e13",
-  strusd: "0x683fb58ee77172626d5b49087ddac71ef7825d20",
-  strusdFeed: "0xb81131b6368b3f0a83af09db4e39ac23da96c2db",
-  sharpbyteTori: "0x790e4f829fe865d432c4ea83b8b15f8871415b6c",
+  ausdFeed: "0xE20751C7B5867bCBef815ffc1b284c3f412a9e13",
+  strusd: "0x683fb58ee77172626D5B49087DdAc71eF7825d20",
+  strusdFeed: "0xb81131B6368b3F0a83af09dB4E39Ac23DA96C2Db",
+  sharpbyteTori: "0x790e4f829fe865d432c4Ea83B8B15F8871415B6c",
 } as const satisfies Record<string, Address>;
+
+/**
+ * Deposit assets offered when creating a vault, each with its standard Chainlink feed (8 decimals) on Monad.
+ * Tokens: docs.monad.xyz, Tokens and Bridges. Feeds: Chainlink's Monad directory and monad-crypto/protocols.
+ */
+export const ASSETS: { address: Address; symbol: string; displayName: string; label: string; decimals: number; iconUrl: string; feed: Address }[] = [
+  { address: A.ausd, symbol: "AUSD", displayName: "AUSD", label: "AUSD", decimals: 6, iconUrl: "https://assets.coingecko.com/coins/images/39284/standard/AUSD_1024px.png", feed: A.ausdFeed },
+  { address: "0x754704Bc059F8C67012fEd69BC8A327a5aafb603", symbol: "USDC", displayName: "USDC", label: "USDC", decimals: 6, iconUrl: "/logos/usdc.png", feed: "0xf5F15f188AbCB0d165D1Edb7f37F7d6fA2fCebec" },
+  { address: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242", symbol: "WETH", displayName: "Wrapped Ether", label: "ETH", decimals: 18, iconUrl: "/logos/weth.png", feed: "0x1B1414782B859871781bA3E4B0979b9ca57A0A04" },
+];
 
 /** Fixed by the Spine app when it creates a vault: how old the deposit asset's price may be. */
 export const DEBT_FEED_HEARTBEAT = 90_000;
@@ -191,7 +201,7 @@ export type Which = "vault" | "controller";
 export type Position = { collateral: Address; maturity: number; rate: number; earlyExit: number; debt: bigint };
 export type Backend = {
   vaults: { address: Address; name: string; symbol: string; listed?: boolean; curator?: { name: string; logoUrl?: string; websiteUrl?: string } }[];
-  subVaults: { address: Address; name: string; apy?: number; url?: string; provider?: { name?: string } }[];
+  subVaults: { address: Address; name: string; debtAddress?: Address; apy?: number; url?: string; provider?: { name?: string } }[];
   tokens: { address: Address; symbol: string; displayName: string; iconUrl?: string; decimals: number }[];
 };
 export type Vault = {

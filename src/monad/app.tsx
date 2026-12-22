@@ -10,7 +10,7 @@ import { injected } from "wagmi/connectors";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { SpineMark } from "@/components/spine/Header";
-import { chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which } from "./core";
+import { ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which } from "./core";
 
 // ---- wallet connection: its own wagmi setup, so the RISE site's login is left alone ----
 const config = createConfig({
@@ -40,9 +40,7 @@ const NAV: [string, string, string[]][] = [
   ["/monad", "Earn", ["/monad/lend"]],
   ["/monad/borrow", "Borrow", []],
   ["/monad/portfolio", "Portfolio", []],
-  ["/monad/liquidation", "Liquidation", []],
   ["/monad/vaults", "Vaults", []],
-  ["/monad/launch", "Launch", []],
 ];
 
 export const MonadMark = ({ z = 16 }: { z?: number }) => (
@@ -152,7 +150,10 @@ export const fetchJson = async <T,>(url: string): Promise<T> => {
 export const indexer = <T,>(kind: string, address = "") => fetchJson<T>(`/monad/api/indexer?kind=${kind}&address=${address}`);
 export const useClient = () => usePublicClient({ chainId: chain.id }) as PublicClient;
 const EMPTY: Backend = { vaults: [], subVaults: [], tokens: [] };
-export const useBackend = () => useQuery({ queryKey: ["backend"], queryFn: () => fetchJson<Backend>("/monad/api/spine?kind=lists").catch(() => EMPTY), staleTime: 60_000 });
+export const useBackend = () => useQuery({ queryKey: ["backend"], queryFn: async () => {
+      const b = await fetchJson<Backend>("/monad/api/spine?kind=lists").catch(() => EMPTY);
+      return { ...b, tokens: [...b.tokens, ...ASSETS.filter((a) => !b.tokens.some((t) => t.address.toLowerCase() === a.address.toLowerCase()))] };
+    }, staleTime: 60_000 });
 
 async function load(client: PublicClient, a: Address, backend: Backend, tokens: Address[]) {
   // The indexer knows collateral that has no market yet; the page still works without it.
@@ -378,6 +379,11 @@ function Tray() {
 }
 
 // ---- small shared parts ----
+export function VaultTabs() {
+  const path = usePathname();
+  const tabs: [string, string][] = [["/monad/vaults", "All vaults"], ["/monad/vaults/launch", "Launch"], ["/monad/vaults/liquidation", "Liquidation"]];
+  return <nav className="tabs subtabs" aria-label="Vaults">{tabs.map(([href, l]) => <Link key={href} href={href} className={path === href ? "on" : ""} aria-current={path === href ? "page" : undefined}>{l}</Link>)}</nav>;
+}
 export function TokenIcon({ t, z = 32 }: { t: { symbol: string; icon?: string }; z?: number }) {
   const [bad, setBad] = useState(false);
   // eslint-disable-next-line @next/next/no-img-element
