@@ -120,7 +120,7 @@ export function AllocatorPanel({ snap }: { snap: VaultSnapshot }) {
   if (!blue) return <Note tone="warn">Add the Morpho market adapter to the vault first (Deploy &amp; markets, then Curator).</Note>;
 
   return (
-    <div className="stack">
+    <div className="vstack">
       {!isAllocator && address && <Note tone="warn">Your wallet isn&apos;t an allocator of this vault. You can still prepare actions here and send them from an allocator wallet or Safe.</Note>}
 
       <Card title="Where the money is" right={<Flash text={flash} />}>

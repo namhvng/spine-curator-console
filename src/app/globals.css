@@ -88,7 +88,7 @@ textarea.input { height: auto; padding: 8px 10px; font-family: ui-monospace, SFM
 .open-by input { flex: 1; min-width: 260px; height: 36px; border: 1px solid var(--line2); border-radius: 8px; padding: 0 10px; background: var(--bg); font-size: 14px; }
 
 /* timelocks, allocator, vault list */
-.stack { display: grid; gap: 16px; }
+.vstack { display: grid; gap: 16px; }
 .tab-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: light-dark(rgba(171, 100, 0, 0.12), rgba(255, 197, 61, 0.18)); color: var(--amber); }
 .tab-count.ok { background: light-dark(rgba(24, 160, 88, 0.12), rgba(24, 160, 88, 0.22)); color: var(--green); }
 .tl-bar { height: 4px; border-radius: 2px; background: var(--line); margin: 6px 0 4px; overflow: hidden; }

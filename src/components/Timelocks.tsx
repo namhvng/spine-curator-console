@@ -47,7 +47,7 @@ export function TimelocksPanel({ snap }: { snap: VaultSnapshot }) {
   const abdicated = snap.timelocks.filter((t) => t.abdicated).length + (blue?.timelocks.filter((t) => t.abdicated).length ?? 0);
 
   return (
-    <div className="stack">
+    <div className="vstack">
       <Card title="Timelocks" right={<Flash text={flash} />}>
         <div className="stats">
           <div><small>Ready to accept</small><b>{ready.length}</b></div>
