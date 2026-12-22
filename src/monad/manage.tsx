@@ -7,7 +7,8 @@ import { SearchBox } from "@/components/spine/bits";
 import { Empty, fa, Kv, Meter, nf, pct } from "@/components/spine/kit";
 import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
 import { AAVE, aavePoolAbi, abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, PRESETS, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Preset, type Vault, type Which } from "./core";
-import { Borrowers, FeedCard, History, RewardTokens, Roles, Suppliers } from "./extra";
+import { Borrowers, FeedCard, RewardTokens, Roles, Suppliers } from "./extra";
+import { History } from "./history";
 import { DepthCard } from "./depth";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
@@ -21,7 +22,7 @@ export function Overview({ v }: { v: Vault }) {
   return (
     <div className="mgap">
     <RewardTokens v={v} />
-    <History v={v} />
+    <div className="card"><History v={v} borrowed /></div>
     <div className="cgrid" style={{ marginTop: 0 }}>
       <Roles v={v} />
       <div className="card posc"><div className="ph2"><h2>Settings</h2></div>

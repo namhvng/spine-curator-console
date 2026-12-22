@@ -3,27 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { encodeFunctionData, erc20Abi, formatUnits, isAddress, isAddressEqual, zeroAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
-import { LineChart } from "@/components/spine/LineChart";
-import { Empty, fa, fmt, Kv, nf, pct, Seg, tok, usd } from "@/components/spine/kit";
-import { Addr, fetchJson, indexer, Steps, TokenIcon, txError, useBackend, useClient, useGate, useHistory, useMonad, useNow, useRun } from "./app";
+import { Empty, fa, Kv, nf, pct, tok, usd } from "@/components/spine/kit";
+import { Addr, fetchJson, indexer, Steps, TokenIcon, txError, useBackend, useClient, useGate, useMonad, useNow, useRun } from "./app";
 import { A, changeCall, controllerAbi, EXPLORER, health, managerAbi, many, MERKL, merklAbi, readAccount, readFeeds, readSafes, readTokens, span, vaultAbi, type Account, type Collateral, type Owed, type Position, type Token, type Vault } from "./core";
 import { addrBad, amount, F, num } from "./form";
 
 // Parts of the manage and liquidation pages that go beyond one setting.
 const Z = BigInt(0);
 const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-
-export function History({ v }: { v: Vault }) {
-  const [view, setView] = useState<"apy" | "price" | "deposits" | "borrowed">("apy");
-  const h = useHistory(v.address);
-  const rows = h.data ?? [];
-  return (
-    <div className="card">
-      <div className="ch-h"><h2>History</h2><Seg value={view} onChange={setView} options={[["apy", "APY"], ["price", "Share price"], ["deposits", "Deposits"], ["borrowed", "Borrowed"]]} /></div>
-      <div className="chart"><LineChart zero={view !== "price"} empty={h.isPending ? "Loading…" : "No history yet"} points={rows.map((r) => ({ t: r.timestamp, v: view === "apy" ? r.apy : view === "price" ? r.sharePrice : view === "deposits" ? r.totalDeposits : r.totalBorrowed }))} format={(x) => (view === "apy" ? `${nf(x, 1)}%` : view === "price" ? nf(x, 4) : fmt(x))} /></div>
-    </div>
-  );
-}
 
 /** Who can act on this vault, including Spine's own managers. */
 export function Roles({ v }: { v: Vault }) {

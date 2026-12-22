@@ -6,6 +6,8 @@ import { nf } from "@/components/spine/kit";
 import { fetchJson, useClient } from "./app";
 import { AAVE, aavePoolAbi, many, type MorphoVault, type Vault } from "./core";
 
+/** `runs`: each campaign as [start, end, dollars a day]. */
+export type Rewards = Record<string, { apr: number; tvl: number; runs: [number, number, number][]; tokens: string[] }>;
 export type NetApy = { total: number; gross: number; fees: number; net: number; rewards?: number; tokens: string };
 
 /** What each vault earns a year right now, in percent: loans and destinations by size, less the vault's fees, plus reward tokens. */
@@ -29,7 +31,7 @@ export function useNetApy(vaults: Vault[]) {
   });
   const extra = useQuery({
     queryKey: ["merkl", subs.join()], enabled: subs.length > 0, staleTime: 300_000, placeholderData: (p) => p,
-    queryFn: async () => (await fetchJson<{ rewards: Record<string, { apr: number; tokens: string[] }> }>(`/monad/api/merkl?vaults=${subs.join()}`)).rewards,
+    queryFn: async () => (await fetchJson<{ rewards: Rewards }>(`/monad/api/merkl?vaults=${subs.join()}`)).rewards,
   });
   const loading = subs.length > 0 && own.isPending;
   const of = (v: Vault): NetApy | undefined => {
@@ -46,8 +48,19 @@ export function useNetApy(vaults: Vault[]) {
     const tokens = [...new Set(parts.flatMap((p) => extra.data?.[p.a]?.tokens ?? []))].join(", ") || "WMON";
     return { gross, fees, net: gross - fees, rewards, tokens, total: gross - fees + (rewards ?? 0) };
   };
-  return { of, loading };
+  return { of, loading, rewards: extra.data, settled: !loading && !extra.isPending };
 }
+
+const p = (x: number) => `${nf(x)}%`;
+export const ApyRows = ({ a }: { a: NetApy }) => (
+        <>
+          <span>Yield before fees<i>{p(a.gross)}</i></span>
+          <span>Vault fees<i>{a.fees ? `−${p(a.fees)}` : p(0)}</i></span>
+          <span className="ln">Net yield<i>{p(a.net)}</i></span>
+          <span>{a.tokens} rewards<i>{a.rewards === undefined ? "Not loaded" : `+${p(a.rewards)}`}</i></span>
+          <span className="ln all">Net APY<i>{p(a.total)}</i></span>
+        </>
+);
 
 /** The total, with the parts in a card on hover, focus or tap. */
 export function ApyValue({ a, loading }: { a?: NetApy; loading?: boolean }) {
@@ -57,19 +70,13 @@ export function ApyValue({ a, loading }: { a?: NetApy; loading?: boolean }) {
     const r = e.currentTarget.getBoundingClientRect(), up = r.top > 200;
     setAt({ x: Math.min(Math.max(r.left + r.width / 2, 138), window.innerWidth - 138), y: up ? r.top - 8 : r.bottom + 8, up });
   };
-  const p = (x: number) => `${nf(x)}%`;
   const text = `Net APY ${p(a.total)}: yield ${p(a.gross)}, fees ${p(a.fees)}, net yield ${p(a.net)}, ${a.tokens} rewards ${a.rewards === undefined ? "not loaded" : p(a.rewards)}`;
   return (
     <span className="apy" tabIndex={0} role="img" aria-label={text} onMouseEnter={show} onMouseLeave={() => setAt(undefined)} onFocus={show} onBlur={() => setAt(undefined)} onClick={(e) => { e.stopPropagation(); show(e); }}>
       {p(a.total)}
       {at && createPortal(
         <div className="apy-tip" style={{ left: at.x, top: at.y, transform: `translate(-50%,${at.up ? "-100%" : "0"})` }}>
-          <span>Yield before fees<i>{p(a.gross)}</i></span>
-          <span>Vault fees<i>{a.fees ? `−${p(a.fees)}` : p(0)}</i></span>
-          <span className="sum">Net yield<i>{p(a.net)}</i></span>
-          <span>{a.tokens} rewards<i>{a.rewards === undefined ? "Not loaded" : `+${p(a.rewards)}`}</i></span>
-          <span className="sum all">Net APY<i>{p(a.total)}</i></span>
-          {(a.rewards ?? 0) >= 0.005 && <small>{a.tokens} goes to the vault first. The curator passes it on to lenders.</small>}
+          <ApyRows a={a} />
         </div>, document.body)}
     </span>
   );

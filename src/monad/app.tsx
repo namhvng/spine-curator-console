@@ -246,9 +246,6 @@ export function useMe(v?: Vault) {
   const { address } = useAccount();
   return useQuery({ queryKey: ["me", v?.address, address, v?.readAt], enabled: Boolean(v && address), placeholderData: (p) => p, queryFn: () => readAccount(client, v!, address!) });
 }
-export type HistoryRow = { timestamp: number; apy: number; sharePrice: number; totalDeposits: number; totalBorrowed: number };
-export const useHistory = (a?: string, unit: "day" | "hour" = "day") =>
-  useQuery({ queryKey: ["history", a, unit], enabled: Boolean(a), staleTime: 300_000, queryFn: async () => (await fetchJson<{ rows: HistoryRow[] }>(`/monad/api/spine?kind=history&unit=${unit}&address=${a}`)).rows.sort((x, y) => x.timestamp - y.timestamp) });
 export function useNow(every = 15) {
   const [t, set] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
