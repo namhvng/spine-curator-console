@@ -74,7 +74,9 @@ async function readPast(client: PublicClient, v: Vault) {
     const hi = c[k], lo = c[k - 1], from = lo ? { t: want, p: lo.p + ((want - lo.t) / (hi.t - lo.t)) * (hi.p - lo.p) } : hi;
     return t - from.t < DAY / 2 ? undefined : ((p / from.p) ** ((365 * DAY) / (t - from.t)) - 1) * 100;
   };
-  return first.flatMap(({ t, r }, k): Snap[] => {
+  // Charts start at the launch, when a share was worth 1 and the vault was empty.
+  const launch: Snap = { t: born, total: 0, price: 1, debt: 0, loanRate: 0, perf: 0, mgt: 0, holds: [] };
+  return [launch, ...first.flatMap(({ t, r }, k): Snap[] => {
     if (r[0] === undefined || r[1] === undefined) return [];
     const loans = r.slice(5 + SUBS).filter((c) => c && c[7] > Z), lent = loans.reduce((s, c) => s + Number(c[7]), 0);
     return [{
@@ -86,7 +88,7 @@ async function readPast(client: PublicClient, v: Vault) {
         return [{ a: s, assets: units(((bal as bigint) * (p as bigint)) / BIG, d), price: Number(p), tvl: Number(tvl ?? Z), rate: aave(s) ? (x ? Math.expm1(Number(x.currentLiquidityRate) / 1e27) * 100 : undefined) : growth(i, t, Number(p)) }];
       }),
     }];
-  });
+  }).filter((s) => s.t > born)];
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -96,7 +98,9 @@ function toPoints(past: Snap[], rewards: Rewards | undefined, nowApy: NetApy | u
   return past.map((s, i) => {
     const base = { t: s.t, price: s.price, deposits: s.total, borrowed: s.debt };
     if (i === past.length - 1 && nowApy && s.total) return { ...base, apy: nowApy };
-    if (!s.total || s.holds.some((h) => h.rate === undefined)) return base;
+    // An empty vault earns nothing.
+    if (!s.total) return { ...base, apy: { gross: 0, fees: 0, net: 0, rewards: 0, tokens: "WMON", total: 0 } };
+    if (s.holds.some((h) => h.rate === undefined)) return base;
     const gross = s.holds.reduce((t, h) => t + (h.assets / s.total) * h.rate!, 0) + (s.debt / s.total) * s.loanRate;
     const fees = s.mgt + Math.max(0, gross - s.mgt) * s.perf;
     const paid = (h: Hold) => {
@@ -120,7 +124,7 @@ export function History({ v, borrowed }: { v: Vault; borrowed?: boolean }) {
   return (
     <>
       <div className="ch-h"><h2>History</h2><Seg value={view} onChange={setView} options={[["apy", "APY"], ["price", "Share price"], ["deposits", "Deposits"], ...(borrowed ? [["borrowed", "Borrowed"] as [View, string]] : [])]} /></div>
-      <Chart points={points} view={view} symbol={v.asset.symbol} empty={q.isPending || !net.settled ? "Loading history from Monad…" : q.error ? "Could not read this vault's history from Monad." : "Nothing to show yet. The chart starts with the first deposit."} wait={!net.settled} />
+      <Chart points={points} view={view} symbol={v.asset.symbol} empty={q.isPending || !net.settled ? "Loading history from Monad…" : q.error ? "Could not read this vault's history from Monad." : "Nothing to show yet."} wait={!net.settled} />
     </>
   );
 }
@@ -139,8 +143,7 @@ function Chart({ points, view, symbol, empty, wait }: { points: Point[]; view: V
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const from = points.findIndex((p) => p.deposits > 0);
-  const pts = from < 0 || wait ? [] : points.slice(from).filter((p) => view !== "apy" || p.apy);
+  const pts = wait ? [] : points.filter((p) => view !== "apy" || p.apy);
   if (pts.length < 2 || !w) return <div ref={ref} className="hist"><div className="none">{empty}</div></div>;
   const val = (p: Point) => (view === "apy" ? p.apy!.total : view === "price" ? p.price : view === "deposits" ? p.deposits : p.borrowed);
   const ys = pts.map(val), top = Math.max(...ys), low = Math.min(...ys), gap = Math.max(top - low, 0.00001) * 0.15;
@@ -149,7 +152,7 @@ function Chart({ points, view, symbol, empty, wait }: { points: Point[]; view: V
   const x = (t: number) => L + ((t - t0) / (t1 - t0 || 1)) * (R - L), y = (n: number) => B - ((n - lo) / (hi - lo)) * (B - T);
   // Money moves in jumps, so those two views step from one amount to the next.
   const jump = view === "deposits" || view === "borrowed";
-  const path = (f: (p: Point) => number) => pts.map((p, i) => (i && jump ? `H${x(p.t).toFixed(1)}V${y(f(p)).toFixed(1)}` : `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(f(p)).toFixed(1)}`)).join("");
+  const path = (f: (p: Point) => number) => pts.map((p, i) => (i && (jump || (view === "apy" && !pts[i - 1].deposits)) ? `H${x(p.t).toFixed(1)}V${y(f(p)).toFixed(1)}` : `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(f(p)).toFixed(1)}`)).join("");
   const label = (n: number) => (view === "apy" ? `${nf(n, 1)}%` : view === "price" ? nf(n, 6) : fmt(n));
   const line = path(val), base = `L${R} ${B}L${L} ${B}Z`, net = path((p) => p.apy?.net ?? 0), long = t1 - t0 > 2 * DAY;
   const n = Math.max(1, Math.min(6, Math.floor(R / 90))), act = on === undefined ? undefined : pts[Math.min(on, pts.length - 1)];
