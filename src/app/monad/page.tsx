@@ -42,7 +42,7 @@ export default function Earn() {
                 <tr key={v.address} className="lnk" onClick={() => router.push(`/monad/lend/${v.address}`)}>
                   <td data-l="Vault"><Link className="asset" href={`/monad/lend/${v.address}`} onClick={(e) => e.stopPropagation()}><TokenIcon t={v.asset} /><div>{v.name}<small>{v.asset.symbol} · {v.symbol}</small></div></Link></td>
                   <td data-l="Curator"><Curator v={v} /></td>
-                  <td data-l="Strategy">{v.subVaults.filter((s) => s.active).map((s) => s.provider ?? s.name).filter((x, i, a) => a.indexOf(x) === i).join(", ") || "—"}</td>
+                  <td data-l="Strategy" style={{ whiteSpace: "normal", maxWidth: 210 }}>{v.subVaults.filter((s) => s.active).map((s) => s.provider ?? s.name).filter((x, i, a) => a.indexOf(x) === i).join(", ") || "—"}</td>
                   <td data-l="Collateral"><span className="ics">{v.collaterals.length ? v.collaterals.map((c) => <TokenIcon key={c.token.address} t={c.token} z={24} />) : "—"}</span></td>
                   <td data-l="Total deposits">{fa(v.totalAssets, v.asset.decimals, v.asset.symbol)}<br /><small className="mute">{usd(val(v, v.totalAssets))}</small></td>
                   <td data-l="Available">{fa(v.available, v.asset.decimals, v.asset.symbol)}<br /><small className="mute">{usd(val(v, v.available))}</small></td>
