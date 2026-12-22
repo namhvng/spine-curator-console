@@ -6,8 +6,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Address, Hex, PublicClient } from "viem";
 import { BaseError, decodeErrorResult, isAddress, isAddressEqual } from "viem";
-import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
-import { WagmiProvider as PrivyWagmiProvider, createConfig as createPrivyConfig } from "@privy-io/wagmi";
+import { PrivyProvider, useConnectWallet, useLogin, usePrivy, useWallets } from "@privy-io/react-auth";
+import { WagmiProvider as PrivyWagmiProvider, createConfig as createPrivyConfig, useSetActiveWallet } from "@privy-io/wagmi";
 import { WagmiProvider, createConfig, createStorage, http, useAccount, useConnect, useDisconnect, usePublicClient, useSwitchChain, useWalletClient } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { create } from "zustand";
@@ -30,9 +30,29 @@ function InjectedActions({ children }: { children: ReactNode }) {
   return <WalletActionsContext.Provider value={{ connect: () => connect({ connector: connectors[connectors.length - 1], chainId: chain.id }), disconnect: () => disconnect(), connecting: isPending, provider: "injected" }}>{children}</WalletActionsContext.Provider>;
 }
 function PrivyActions({ children }: { children: ReactNode }) {
-  const { ready, authenticated, login, logout, connectWallet } = usePrivy();
+  const { ready, authenticated, logout } = usePrivy();
+  const { wallets } = useWallets();
+  const { setActiveWallet } = useSetActiveWallet();
+  const { isConnected } = useAccount();
+  const { disconnectAsync } = useDisconnect();
+  // The wallet just picked in Privy's window. "" means whichever Privy put first.
+  const [picked, setPicked] = useState<string>();
+  const { login } = useLogin({ onComplete: ({ loginAccount }) => setPicked(loginAccount?.type === "wallet" ? loginAccount.address : "") });
+  const { connectWallet } = useConnectWallet({ onSuccess: ({ wallet }) => setPicked(wallet.address) });
+  useEffect(() => {
+    if (picked === undefined) return;
+    if (isConnected) return setPicked(undefined);
+    const w = wallets.find((x) => x.address.toLowerCase() === picked.toLowerCase()) ?? (picked ? undefined : wallets[0]);
+    if (w) { setPicked(undefined); void setActiveWallet(w); }
+  }, [picked, wallets, isConnected, setActiveWallet]);
+  // A wallet can be connected without a Privy sign-in (carried over from the RISE site), so drop the wallet as well as the sign-in.
+  const disconnect = async () => {
+    setPicked(undefined);
+    await disconnectAsync().catch(() => undefined);
+    if (authenticated) await logout().catch(() => undefined);
+  };
   // Signed in but without a wallet: open the wallet picker instead.
-  return <WalletActionsContext.Provider value={{ connect: () => (authenticated ? connectWallet() : login()), disconnect: () => logout(), connecting: !ready, provider: "privy" }}>{children}</WalletActionsContext.Provider>;
+  return <WalletActionsContext.Provider value={{ connect: () => (authenticated ? connectWallet() : login()), disconnect: () => void disconnect(), connecting: !ready, provider: "privy" }}>{children}</WalletActionsContext.Provider>;
 }
 
 export function MonadApp({ children }: { children: ReactNode }) {
