@@ -23,7 +23,7 @@ export async function GET(req: Request) {
       const s = state.status === "fulfilled" ? state.value.data : undefined;
       return { address: x.vault_address, name: x.name ?? x.vault_address, symbol: x.symbol ?? "", total: s?.total_assets ?? "0", withdrawable: s?.withdrawable_assets ?? "0", apy: apy.status === "fulfilled" ? (apy.value.data?.apy ?? null) : null };
     }));
-    return NextResponse.json({ vaults: vaults.sort((a, b) => (BigInt(b.total) > BigInt(a.total) ? 1 : -1)) });
+    return NextResponse.json({ vaults: vaults.sort((a, b) => (BigInt(b.total) > BigInt(a.total) ? 1 : -1)) }, vaults.every((x) => x.apy !== null) ? { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600" } } : undefined);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 502 });
   }

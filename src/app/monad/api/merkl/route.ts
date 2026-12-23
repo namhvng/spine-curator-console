@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       const runs = found.flatMap((o) => (o.campaigns ?? []).map((c) => [Number(c.startTimestamp), Number(c.endTimestamp), c.dailyRewards ?? 0]));
       return [a, { apr, tvl: paid.reduce((s, o) => Math.max(s, o.tvl!), 0), runs, tokens: [...new Set(paid.flatMap((o) => (o.rewardsRecord?.breakdowns ?? []).map((b) => b.token.symbol)))] }] as const;
     }));
-    return NextResponse.json({ rewards: Object.fromEntries(rows) });
+    return NextResponse.json({ rewards: Object.fromEntries(rows) }, { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 502 });
   }

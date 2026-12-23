@@ -207,36 +207,38 @@ async function load(client: PublicClient, a: Address, backend: Backend, tokens: 
   return readVault(client, a, backend, tokens, (controller) => indexer<{ collateralSets: { collateralToken: Address }[] }>("collaterals", controller).then((x) => (x.collateralSets ?? []).map((c) => c.collateralToken), () => []));
 }
 // The last vault list this browser loaded, shown at once while the fresh one is read.
-const SAVED = "spine-monad-vaults-1";
+const SAVED = "spine-monad-vaults-1", SAVED_ALL = "spine-monad-vaults-all-1", savedOne = (a: string) => `spine-monad-vault-1-${a.toLowerCase()}`;
 type VaultList = { vaults: Vault[]; failed: number };
-const save = (d: VaultList) => { try { localStorage.setItem(SAVED, JSON.stringify(d, (_, x) => (typeof x === "bigint" ? { $n: String(x) } : x))); } catch { /* storage is full or blocked */ } };
-const saved = (): VaultList | undefined => { try { const t = localStorage.getItem(SAVED); return t ? JSON.parse(t, (_, x) => (x && typeof x === "object" && typeof x.$n === "string" ? BigInt(x.$n) : x)) : undefined; } catch { return undefined; } };
+const save = (k: string, d: unknown) => { try { localStorage.setItem(k, JSON.stringify(d, (_, x) => (typeof x === "bigint" ? { $n: String(x) } : x))); } catch { /* storage is full or blocked */ } };
+const saved = <T,>(k: string): T | undefined => { try { const t = localStorage.getItem(k); return t ? JSON.parse(t, (_, x) => (x && typeof x === "object" && typeof x.$n === "string" ? BigInt(x.$n) : x)) : undefined; } catch { return undefined; } };
 export function useVault(address?: string) {
   const client = useClient();
   const { data: backend } = useBackend();
   const tokens = useMonad((s) => s.tokens);
   const ok = Boolean(address && isAddress(address));
-  return useQuery({ queryKey: ["vault", address?.toLowerCase(), tokens.length], enabled: Boolean(ok && backend), refetchInterval: 30_000, queryFn: () => load(client, address as Address, backend!, tokens) });
+  const [last, setLast] = useState<Vault>();
+  useEffect(() => { setLast(address && isAddress(address) ? saved<Vault>(savedOne(address)) : undefined); }, [address]);
+  return useQuery({ placeholderData: last, queryKey: ["vault", address?.toLowerCase(), tokens.length], enabled: Boolean(ok && backend), refetchInterval: 30_000, queryFn: async () => { const v = await load(client, address as Address, backend!, tokens); save(savedOne(v.address), v); return v; } });
 }
 /** Vaults Spine lists, those opened in this browser and, for curators, every vault the factory made. */
 const shown = (d: VaultList): VaultList => ({ ...d, vaults: d.vaults.filter((v) => !isHidden(v.address)) });
-export function useVaults(all = false) {
+export function useVaults(all = false, on = true) {
   const client = useClient();
   const { data: backend } = useBackend();
   const { opened, tokens } = useMonad();
   const [last, setLast] = useState<VaultList>();
-  useEffect(() => { if (!all) setLast(saved()); }, [all]);
+  useEffect(() => { setLast(saved<VaultList>(all ? SAVED_ALL : SAVED)); }, [all]);
   return useQuery({
     placeholderData: (p?: VaultList) => p ?? last,
     select: all ? undefined : shown,
-    queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend), refetchInterval: 60_000,
+    queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend) && on, refetchInterval: 60_000,
     queryFn: async () => {
       const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
       const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
       const again = (a: Address) => load(client, a, backend!, tokens).catch(() => new Promise((r) => setTimeout(r, 1000)).then(() => load(client, a, backend!, tokens)));
       const r = await Promise.allSettled(list.map(again));
       const out = { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
-      if (!all && !out.failed) save(out);
+      if (!out.failed) save(all ? SAVED_ALL : SAVED, out);
       return out;
     },
   });
@@ -415,7 +417,7 @@ function Tray() {
   const gate = useGate();
   const { address } = useAccount();
   const r = useRun(), batch = useCanBatch();
-  const { data } = useVaults(true);
+  const { data } = useVaults(true, tray.length > 0);
   const [checks, setChecks] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState("");
   const [mounted, setMounted] = useState(false);

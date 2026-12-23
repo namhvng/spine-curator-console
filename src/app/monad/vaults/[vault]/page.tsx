@@ -22,6 +22,8 @@ export default function Manage({ params }: { params: Promise<{ vault: string }> 
   useEffect(() => { if (q.data && !q.data.listed) open(q.data.address); }, [q.data, open]);
   const v = q.data;
   if (!v) return <Loading q={q} what="vault" />;
+  // The page opens on the last copy this browser saved. Forms start again once the live values are in, so none keeps an old one.
+  const live = q.isPlaceholderData ? "saved" : "live";
   const go = (t: T) => { setTab(t); history.replaceState(null, "", `#${t}`); };
   return (
     <section className="page wrap">
@@ -31,7 +33,7 @@ export default function Manage({ params }: { params: Promise<{ vault: string }> 
         <Stats items={[["Total deposits", fa(v.totalAssets, v.asset.decimals, v.asset.symbol)], ["Lent out", fa(v.totalDebt, v.asset.decimals, v.asset.symbol)], ["Available", fa(v.available, v.asset.decimals, v.asset.symbol)], ["Share price", nf(v.sharePrice, 6)]]} />
         <Tabs value={tab} options={TABS} onChange={go} />
       </div>
-      {{ overview: <Overview v={v} />, credit: <Credit v={v} />, routing: <Routing v={v} />, fees: <Settings v={v} />, timelocks: <Timelocks v={v} /> }[tab]}
+      {{ overview: <Overview v={v} />, credit: <Credit key={live} v={v} />, routing: <Routing key={live} v={v} />, fees: <Settings key={live} v={v} />, timelocks: <Timelocks key={live} v={v} /> }[tab]}
     </section>
   );
 }

@@ -14,7 +14,7 @@ export async function GET() {
     });
     const items = ((await r.json()).data?.markets?.items ?? []) as M[];
     if (!items.length) throw new Error("Morpho returned no markets");
-    return NextResponse.json({ markets: Object.fromEntries(items.flatMap((m) => (m.state ? [[m.marketId.toLowerCase(), { loan: m.loanAsset.symbol, collateral: m.state.collateralAssetsUsd, available: m.state.liquidityAssetsUsd, borrowed: m.state.borrowAssetsUsd, used: m.state.utilization, rate: m.state.borrowApy }]] : []))) });
+    return NextResponse.json({ markets: Object.fromEntries(items.flatMap((m) => (m.state ? [[m.marketId.toLowerCase(), { loan: m.loanAsset.symbol, collateral: m.state.collateralAssetsUsd, available: m.state.liquidityAssetsUsd, borrowed: m.state.borrowAssetsUsd, used: m.state.utilization, rate: m.state.borrowApy }]] : []))) }, { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 502 });
   }

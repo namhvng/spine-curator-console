@@ -2,23 +2,25 @@
 import { useQueries } from "@tanstack/react-query";
 import { useAccount } from "wagmi";
 import { Empty, fa, nf, pct, Stats, tok, usd } from "@/components/spine/kit";
+import { useWalletActions } from "@/lib/wallet";
 import { Net, TokenIcon, useClient, useNow, useVaults } from "@/monad/app";
 import { health, presentValue, readAccount, type Account } from "@/monad/core";
 
 export default function Portfolio() {
-  const { address } = useAccount();
+  const { address, status } = useAccount();
+  const joining = useWalletActions().connecting || status === "connecting" || status === "reconnecting";
   const client = useClient();
   const now = useNow();
   const { data, isPending } = useVaults(true);
   const vaults = data?.vaults ?? [];
   const mine = useQueries({ queries: vaults.map((v) => ({ queryKey: ["me", v.address, address, v.readAt], enabled: Boolean(address), retry: 3, placeholderData: (p: Account | undefined) => p, queryFn: () => readAccount(client, v, address!) })) });
-  const got = vaults.flatMap((v, i) => (mine[i]?.data?.address === address ? [{ v, a: mine[i].data! }] : []));
+  const got = vaults.flatMap((v, i) => (address && mine[i]?.data?.address === address ? [{ v, a: mine[i].data! }] : []));
   const lends = got.filter((x) => x.a.shares > BigInt(0));
   const loans = got.flatMap(({ v, a }) => a.positions.map((p) => ({ v, a, p, c: v.collaterals.find((c) => c.token.address.toLowerCase() === p.collateral.toLowerCase())! })));
   const $ = (v: (typeof vaults)[number], x: bigint) => tok(x, v.asset.decimals) * (v.debtFeed.price ?? 0);
   const wait = isPending || mine.some((m) => m.isLoading);
   const missed = Boolean(address) && (Boolean(data?.failed) || mine.some((m) => m.isError));
-  const none = (what: string) => <Empty><b>{!address ? "Connect a wallet to see your positions." : wait ? "Loading…" : missed ? "Could not read everything from Monad. Reload to try again." : what}</b></Empty>;
+  const none = (what: string) => <Empty><b>{!address && joining ? "Loading…" : !address ? "Connect a wallet to see your positions." : wait ? "Loading…" : missed ? "Could not read everything from Monad. Reload to try again." : what}</b></Empty>;
   const sum = (x: string) => (address && (wait || missed) && !got.length ? "…" : x);
   return (
     <section className="page wrap">

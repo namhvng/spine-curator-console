@@ -429,17 +429,18 @@ export const minOf = (...xs: bigint[]) => xs.reduce((a, b) => (b < a ? b : a));
 // ---- reads ----
 type Q = { address: Address; abi: Abi | readonly unknown[]; functionName: string; args?: readonly unknown[] };
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// One request per call to `many`: viem would otherwise cut it into 1 kB pieces, and the public node limits requests per second.
 // viem adds CallExecutionError only when the request itself failed, not when a contract inside it said no.
 const unanswered = (x: any) => x.status === "failure" && Boolean(x.error?.walk?.((e: any) => e?.name === "CallExecutionError"));
 export async function many(client: PublicClient, qs: Q[]): Promise<any[]> {
   if (!qs.length) return [];
   if (NO_MULTICALL) return Promise.all(qs.map((q) => client.readContract(q as any).catch(() => undefined)));
-  let r: readonly any[] = await client.multicall({ contracts: qs as any, allowFailure: true });
+  let r: readonly any[] = await client.multicall({ contracts: qs as any, allowFailure: true, batchSize: 100_000 });
   // A contract saying no is an answer. The node refusing or timing out is not, so ask again rather than pass it on as empty.
   for (let i = 0; r.some(unanswered); i++) {
     if (i === 4) throw new Error("Monad's node is busy");
     await new Promise((ok) => setTimeout(ok, 700 * (i + 1)));
-    r = await client.multicall({ contracts: qs as any, allowFailure: true });
+    r = await client.multicall({ contracts: qs as any, allowFailure: true, batchSize: 100_000 });
   }
   return r.map((x: any) => (x.status === "success" ? x.result : undefined));
 }
@@ -467,59 +468,63 @@ export async function readTokens(client: PublicClient, addrs: Address[], backend
 
 export async function readVault(client: PublicClient, address: Address, backend: Backend, extraCollaterals: Address[] = [], findCollaterals?: (controller: Address) => Promise<Address[]>): Promise<Vault> {
   const V = (functionName: string, args?: readonly unknown[]): Q => ({ address, abi: vaultAbi, functionName, args });
-  const [name, symbol, decimals, asset, controller] = await many(client, ["name", "symbol", "decimals", "asset", "borrowController"].map((f) => V(f)));
+  // Three trips to the chain. First: everything the vault itself knows.
+  const SUBS = 5, CFGS = 20, guess = BigInt(10) ** BigInt(18), S = (i: number) => V("subVaults", [BigInt(i)]);
+  const lockQs = (which: Which, to: typeof V) => LOCKS.filter((l) => l.which === which).flatMap((l) => ["timelock", "timelockWindow"].map((f) => to(f, [selectorOf(l.which, l.fn)])));
+  const vHead = ["name", "symbol", "decimals", "asset", "borrowController", "owner", "managerController", "totalAssets", "totalSupply", "depositCap", "perfFee", "mgtFee", "maxDelay", "paused", "subVaultsLength"].map((f) => V(f)).concat(V("convertToAssets", [guess]), V("maxDeposit", [zeroAddress]));
+  const vLocks = lockQs("vault", V);
+  const base = await many(client, [...vHead, ...vLocks, ...Array.from({ length: SUBS }, (_, i) => S(i))]);
+  const [name, symbol, decimals, asset, controller, owner, managers, totalAssets, totalSupply, depositCap, perfFee, mgtFee, maxDelay, paused, subN, perGuess, maxDeposit] = base;
   if (!asset || !controller || isAddressEqual(controller, zeroAddress)) throw new Error("This address is not a Spine vault on Monad");
   const C = (functionName: string, args?: readonly unknown[]): Q => ({ address: controller, abi: controllerAbi, functionName, args });
-  const one = BigInt(10) ** BigInt(decimals);
-  // Asked now, needed only further down.
-  const found = findCollaterals?.(controller) ?? Promise.resolve([]);
-  const lockQs = LOCKS.flatMap((l) => {
-    const args = [selectorOf(l.which, l.fn)];
-    return ["timelock", "timelockWindow"].map((f) => (l.which === "vault" ? V(f, args) : C(f, args)));
-  });
-  const head = [
-    V("owner"), V("managerController"), V("totalAssets"), V("totalSupply"), V("convertToAssets", [one]), V("depositCap"), V("maxDeposit", [zeroAddress]), V("perfFee"), V("mgtFee"), V("maxDelay"), V("paused"), V("subVaultsLength"),
-    C("owner"), C("totalDebt"), C("configCount"), C("mgtFee"), C("earlyExitFeeVault"), C("softLiqDelay"), C("paused"), C("badDebtInfo"), C("debtTokenPriceFeed"),
-  ];
-  // Ask for the first few destinations and offers, and for known collateral, in the same request instead of waiting for the counts.
-  const SUBS = 5, CFGS = 20, S = (i: number) => V("subVaults", [BigInt(i)]), O = (i: number) => C("borrowConfigs", [BigInt(i)]), I = (c: string) => C("collateralInfo", [c]);
+  const nSub = Number(subN ?? Z), at1 = vHead.length + vLocks.length;
+  const subs = [...base.slice(at1, at1 + Math.min(nSub, SUBS)), ...(await many(client, Array.from({ length: Math.max(0, nSub - SUBS) }, (_, i) => S(i + SUBS))))].filter(Boolean) as [Address, bigint, boolean][];
+
+  // Second: the controller, the destinations and every token we know. The controller cannot list its collateral, so each is asked about.
+  const O = (i: number) => C("borrowConfigs", [BigInt(i)]), I = (c: string) => C("collateralInfo", [c]);
   const known = [...new Set([...extraCollaterals, ...backend.tokens.map((t) => t.address)].map((a) => a.toLowerCase()))].filter((a) => a !== asset.toLowerCase());
-  const early = [...Array.from({ length: SUBS }, (_, i) => S(i)), ...Array.from({ length: CFGS }, (_, i) => O(i)), ...known.map(I)];
-  const r = await many(client, [...head, ...lockQs, ...early]);
-  const [owner, managers, totalAssets, totalSupply, perShare, depositCap, maxDeposit, perfFee, mgtFee, maxDelay, paused, subN, cOwner, totalDebt, cfgN, cMgt, exitTo, softDelay, cPaused, badDebt, debtFeed] = r;
-  const locks = r.slice(head.length, head.length + lockQs.length);
+  const cHead = ["owner", "totalDebt", "configCount", "mgtFee", "earlyExitFeeVault", "softLiqDelay", "paused", "badDebtInfo", "debtTokenPriceFeed"].map((f) => C(f));
+  const cLocks = lockQs("controller", C);
+  const subQs = subs.flatMap(([s]) => [
+    { address: s, abi: vaultAbi, functionName: "name" },
+    { address: s, abi: vaultAbi, functionName: "symbol" },
+    { address: s, abi: vaultAbi, functionName: "balanceOf", args: [address] },
+    { address: s, abi: vaultAbi, functionName: "maxWithdraw", args: [address] },
+  ]);
+  const [r, found, code, tokens, perShare] = await Promise.all([
+    many(client, [...cHead, ...cLocks, ...Array.from({ length: CFGS }, (_, i) => O(i)), ...known.map(I), ...subQs]),
+    findCollaterals?.(controller) ?? [],
+    owner ? client.getCode({ address: owner }).catch(() => undefined) : undefined,
+    readTokens(client, [asset, ...known], backend),
+    Number(decimals) === 18 ? perGuess : many(client, [V("convertToAssets", [BigInt(10) ** BigInt(decimals)])]).then((x) => x[0]),
+  ]);
+  const [cOwner, totalDebt, cfgN, cMgt, exitTo, softDelay, cPaused, badDebt, debtFeed] = r;
+  let at = cHead.length;
+  const next = (n: number) => r.slice(at, (at += n));
+  const locks = { vault: base.slice(vHead.length, at1), controller: next(cLocks.length) } as Record<Which, any[]>;
   const delays: Record<string, number> = {};
   const windows: Record<string, number> = {};
-  LOCKS.forEach((l, i) => {
-    delays[`${l.which}:${l.fn}`] = Number(locks[i * 2] ?? Z);
-    windows[`${l.which}:${l.fn}`] = Number(locks[i * 2 + 1] ?? Z);
-  });
+  for (const which of ["vault", "controller"] as Which[])
+    LOCKS.filter((l) => l.which === which).forEach((l, i) => {
+      delays[`${which}:${l.fn}`] = Number(locks[which][i * 2] ?? Z);
+      windows[`${which}:${l.fn}`] = Number(locks[which][i * 2 + 1] ?? Z);
+    });
+  const nCfg = Number(cfgN ?? Z), cfgs = next(CFGS).slice(0, nCfg), infos = next(known.length), subInfo = next(subQs.length);
+  if (nCfg > CFGS) cfgs.push(...(await many(client, Array.from({ length: nCfg - CFGS }, (_, i) => O(i + CFGS)))));
+  const offers: Offer[] = cfgs.filter(Boolean).map((c: any) => ({ collateral: c[0], maturity: Number(c[1]), rate: Number(c[2]), earlyExit: Number(c[3]), grace: Number(c[4]), limit: c[5], min: c[6], borrowed: c[7] }));
+  const late = [...new Set([...offers.map((o) => o.collateral), ...found].map((a) => a.toLowerCase()))].filter((a) => a !== asset.toLowerCase() && !known.includes(a));
+  if (late.length) {
+    const [i, t] = await Promise.all([many(client, late.map(I)), readTokens(client, late as Address[], backend)]);
+    infos.push(...i);
+    Object.assign(tokens, t);
+  }
+  const live = ([...known, ...late] as Address[]).map((c, i) => ({ c, x: infos[i] as any })).filter(({ c, x }) => x && (Number(x[1]) > 0 || offers.some((o) => o.collateral.toLowerCase() === c)));
 
-  const nSub = Number(subN ?? Z), nCfg = Number(cfgN ?? Z);
-  const at = head.length + lockQs.length, over = (n: number, k: number) => Array.from({ length: Math.max(0, n - k) }, (_, i) => i + k);
-  const more = await many(client, [...over(nSub, SUBS).map(S), ...over(nCfg, CFGS).map(O)]);
-  const nMore = Math.max(0, nSub - SUBS);
-  const lists = [...r.slice(at, at + Math.min(nSub, SUBS)), ...more.slice(0, nMore), ...r.slice(at + SUBS, at + SUBS + Math.min(nCfg, CFGS)), ...more.slice(nMore)];
-  const subs = lists.slice(0, nSub).filter(Boolean) as [Address, bigint, boolean][];
-  const offers: Offer[] = lists.slice(nSub).filter(Boolean).map((c: any) => ({ collateral: c[0], maturity: Number(c[1]), rate: Number(c[2]), earlyExit: Number(c[3]), grace: Number(c[4]), limit: c[5], min: c[6], borrowed: c[7] }));
-
-  // The controller cannot list its collateral, so check every token we know about.
-  const late = [...new Set([...offers.map((o) => o.collateral), ...(await found)].map((a) => a.toLowerCase()))].filter((a) => a !== asset.toLowerCase() && !known.includes(a));
-  const candidates = [...known, ...late] as Address[];
-  const infos = [...r.slice(at + SUBS + CFGS), ...(await many(client, late.map(I)))];
-  const live = candidates.map((c, i) => ({ c, x: infos[i] as any })).filter(({ c, x }) => x && (Number(x[1]) > 0 || offers.some((o) => o.collateral.toLowerCase() === c)));
-  const [tokens, feeds, subInfo, code] = await Promise.all([
-    readTokens(client, [asset, ...live.map((l) => l.c)], backend),
+  // Third: prices, and what the destination shares are worth.
+  const [feeds, held] = await Promise.all([
     readFeeds(client, [{ address: debtFeed?.[0] ?? zeroAddress, heartbeat: Number(debtFeed?.[1] ?? 0) }, ...live.map((l) => ({ address: l.x[5].priceFeed as Address, heartbeat: Number(l.x[5].heartbeat) }))]),
-    many(client, subs.flatMap(([s]) => [
-      { address: s, abi: vaultAbi, functionName: "name" },
-      { address: s, abi: vaultAbi, functionName: "symbol" },
-      { address: s, abi: vaultAbi, functionName: "balanceOf", args: [address] },
-      { address: s, abi: vaultAbi, functionName: "maxWithdraw", args: [address] },
-    ])),
-    owner ? client.getCode({ address: owner }).catch(() => undefined) : undefined,
+    many(client, subs.map(([s], i) => ({ address: s, abi: vaultAbi, functionName: "convertToAssets", args: [subInfo[i * 4 + 2] ?? Z] }))),
   ]);
-  const held = await many(client, subs.map(([s], i) => ({ address: s, abi: vaultAbi, functionName: "convertToAssets", args: [subInfo[i * 4 + 2] ?? Z] })));
   const collaterals: Collateral[] = live.map(({ c, x }, i) => ({ token: tokens[c], lltv: Number(x[0]), ltv: Number(x[1]), softLltv: Number(x[2]), liqPenalty: Number(x[3]), borrowLimit: x[4], feed: feeds[i + 1] }));
   const markets = new Map<string, Market>();
   for (const o of offers) {
