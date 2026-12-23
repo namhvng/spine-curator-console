@@ -20,7 +20,7 @@ export default function Earn() {
   const vaults = data?.vaults ?? [];
   const { data: morpho } = useMorphoVaults(vaults.map((v) => v.asset.address));
   const net = useNetApy(vaults);
-  const apy = (v: Vault) => net.of(v)?.total ?? 0;
+  const apy = (v: Vault) => net.of(v)?.net ?? 0;
   const best = [...vaults].sort((a, b) => apy(b) - apy(a))[0];
   const rows = vaults.filter((v) => `${v.name} ${v.asset.symbol} ${v.collaterals.map((c) => c.token.symbol).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()));
   const go = () => { if (isAddress(addr.trim())) { open(addr.trim() as `0x${string}`); router.push(`/monad/lend/${addr.trim()}`); } };
