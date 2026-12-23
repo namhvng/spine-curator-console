@@ -32,9 +32,9 @@ const rest = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function paced<T, R>(list: T[], ask: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
   const once = async (x: T, n = 0): Promise<R> => ask(x).catch(async (e) => { if (n >= 4) throw e; await rest(1000 * (n + 1)); return once(x, n + 1); });
-  for (let i = 0; i < list.length; i += 10) {
-    if (i) await rest(250);
-    out.push(...(await Promise.all(list.slice(i, i + 10).map((x) => once(x)))));
+  for (let i = 0; i < list.length; i += 8) {
+    if (i) await rest(300);
+    out.push(...(await Promise.all(list.slice(i, i + 8).map((x) => once(x)))));
   }
   return out;
 }
@@ -56,7 +56,7 @@ async function readPast(client: PublicClient, v: Vault) {
   };
   const [a, b] = await Promise.all([find(born), find(born - WEEK)]);
   const block = (t: number) => { const [p, q] = t >= a.t ? [a, { n: Number(head.number), t: now }] : [b, a]; return BigInt(Math.round(p.n + ((t - p.t) / (q.t - p.t || 1)) * (q.n - p.n))); };
-  const step = STEPS.find((s) => (now - born) / s <= 32) ?? STEPS[STEPS.length - 1];
+  const step = STEPS.find((s) => (now - born) / s <= 24) ?? STEPS[STEPS.length - 1];
   const times: number[] = [];
   for (let t = Math.ceil((born + 1) / step) * step; t < now - step / 4; t += step) times.push(t);
   times.push(now);
@@ -80,7 +80,7 @@ async function readPast(client: PublicClient, v: Vault) {
     ];
   }))));
   // Each destination's rate is how much its share price grew over the week before, so start a week before the vault did.
-  const early = await paced(subs.length ? Array.from({ length: 15 }, (_, i) => born - WEEK + (i * WEEK) / 15) : [], (t) => at(client, block(t), subs.map(priceOf)));
+  const early = await paced(subs.length ? Array.from({ length: 8 }, (_, i) => born - WEEK + (i * WEEK) / 8) : [], (t) => at(client, block(t), subs.map(priceOf)));
   const curve = subs.map((_, i) => [...early.map((e) => ({ t: e.t, p: e.r[i] })), ...second.map((e) => ({ t: e.t, p: e.r[i * 4 + 1] }))].flatMap((x) => (x.p ? [{ t: x.t, p: Number(x.p) }] : [])));
   const growth = (i: number, t: number, p: number) => {
     const c = curve[i], want = t - WEEK, k = c.findIndex((x) => x.t >= want);
@@ -136,7 +136,7 @@ type View = "apy" | "price" | "deposits" | "borrowed";
 export function History({ v, borrowed }: { v: Vault; borrowed?: boolean }) {
   const [view, setView] = useState<View>("apy");
   const net = useNetApy([v]);
-  const q = useQuery({ queryKey: ["past", v.address], staleTime: 600_000, gcTime: 3_600_000, retry: 2, placeholderData: () => kept(v.address), queryFn: async () => { const rows = await readPast(past, v); try { localStorage.setItem(keep(v.address), JSON.stringify(rows)); } catch { /* only a shortcut */ } return rows; } });
+  const q = useQuery({ queryKey: ["past", v.address], staleTime: 600_000, gcTime: 3_600_000, retry: 2, placeholderData: () => kept(v.address), queryFn: async () => { await rest(900); /* the page itself reads first: both nodes share one limit */ const rows = await readPast(past, v); try { localStorage.setItem(keep(v.address), JSON.stringify(rows)); } catch { /* only a shortcut */ } return rows; } });
   const points = q.data ? toPoints(q.data, net.rewards, net.of(v)) : [];
   return (
     <>
