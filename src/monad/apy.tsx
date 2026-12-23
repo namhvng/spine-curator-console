@@ -62,11 +62,11 @@ export const ApyRows = ({ a }: { a: NetApy }) => (
           <span>Vault fees<i>{a.fees ? `−${p(a.fees)}` : p(0)}</i></span>
           <span className="ln">Net yield<i>{p(a.net)}</i></span>
           <span>{a.tokens} rewards<i>{a.rewards === undefined ? "Not loaded" : `+${p(a.rewards)}`}</i></span>
-          <span className="ln all">With {a.tokens}<i>{p(a.total)}</i></span>
+          <span className="ln all">Net APY<i>{p(a.total)}</i></span>
         </>
 );
 
-/** What lenders earn now, with reward tokens beside it because the vault cannot pass them on by itself yet. All the parts are in a card on hover, focus or tap. */
+/** The total, rewards included, with the parts in a card on hover, focus or tap. */
 export function ApyValue({ a, loading }: { a?: NetApy; loading?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number; up: boolean }>();
   if (!a) return <>{loading ? "…" : "--"}</>;
@@ -74,10 +74,10 @@ export function ApyValue({ a, loading }: { a?: NetApy; loading?: boolean }) {
     const r = e.currentTarget.getBoundingClientRect(), up = r.top > 200;
     setAt({ x: Math.min(Math.max(r.left + r.width / 2, 138), window.innerWidth - 138), y: up ? r.top - 8 : r.bottom + 8, up });
   };
-  const text = `Net APY ${p(a.net)}: yield ${p(a.gross)}, fees ${p(a.fees)}. ${a.tokens} rewards on top ${a.rewards === undefined ? "not loaded" : p(a.rewards)}`;
+  const text = `Net APY ${p(a.total)}: yield ${p(a.gross)}, fees ${p(a.fees)}, ${a.tokens} rewards ${a.rewards === undefined ? "not loaded" : p(a.rewards)}`;
   return (
     <span className="apy" tabIndex={0} role="img" aria-label={text} onMouseEnter={show} onMouseLeave={() => setAt(undefined)} onFocus={show} onBlur={() => setAt(undefined)} onClick={(e) => { e.stopPropagation(); show(e); }}>
-      <span className="n">{p(a.net)}</span>{(a.rewards ?? 0) >= 0.005 && <em>+{p(a.rewards!)} {a.tokens}</em>}
+      <span className="n">{p(a.total)}</span>
       {at && createPortal(
         <div className="apy-tip" style={{ left: at.x, top: at.y, transform: `translate(-50%,${at.up ? "-100%" : "0"})` }}>
           <ApyRows a={a} />
