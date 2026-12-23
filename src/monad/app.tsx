@@ -14,7 +14,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useWalletActions, WalletActionsContext } from "@/lib/wallet";
 import { SpineMark } from "@/components/spine/Header";
-import { isHidden, PRESETS, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
+import { strategyAbi } from "./loop";
+import { isHidden, LIST_SINCE, PRESETS, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
 
 // ---- wallet connection: Privy on Monad, separate from the RISE site's setup. Without a Privy app id it uses the browser wallet. ----
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
@@ -125,7 +126,7 @@ function MonadHeader() {
   };
   return (
     <header className="hd wrap">
-      <Link className="logo" href="/monad"><SpineMark />Spine Monad</Link>
+      <Link className="logo" href="/monad"><SpineMark />Spine</Link>
       <nav className="pills" aria-label="Pages">
         {NAV.map(([href, label, also]) => (
           <Link key={href} href={href} className={(href === "/monad" ? path === href : path.startsWith(href)) || also.some((a) => path.startsWith(a)) ? "on" : ""}>{label}</Link>
@@ -233,8 +234,8 @@ export function useVaults(all = false, on = true) {
     select: all ? undefined : shown,
     queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend) && on, refetchInterval: 60_000,
     queryFn: async () => {
-      const made = all ? await indexer<{ spineVaultCreateds: { spineVaultAddress: Address }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] })) : { spineVaultCreateds: [] };
-      const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
+      const made = await indexer<{ spineVaultCreateds: { spineVaultAddress: Address; blockTimestamp: string }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] }));
+      const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).filter((v) => all || Number(v.blockTimestamp) >= LIST_SINCE).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
       const again = (a: Address) => load(client, a, backend!, tokens).catch(() => new Promise((r) => setTimeout(r, 1000)).then(() => load(client, a, backend!, tokens)));
       const r = await Promise.allSettled(list.map(again));
       const out = { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
@@ -282,6 +283,11 @@ const PLAIN: Record<string, string> = {
   InvalidLiquidationFee: "The liquidation penalty must be above 0",
   CannotWithdrawUnderlyingAsset: "The deposit asset cannot be taken out this way",
   CannotWithdrawSubVaultAsset: "Shares of a routing destination cannot be taken out this way",
+  DeadlineExpired: "This took too long to confirm. Try again",
+  InsufficientRepay: "The sale did not cover the loan. Try again, or allow more slippage",
+  InvalidMarket: "Pendle has no market for this collateral",
+  InsufficientCollateralBalance: "More collateral than you have deposited",
+  NoPermission: "Multiply was not allowed to act on this position",
   EnforcedPause: "This contract is paused",
   AssetMismatch: "That vault uses a different asset",
   ERC4626ExceededMaxDeposit: "Over the vault's deposit cap",
@@ -290,7 +296,7 @@ export function txError(e: unknown): string {
   if (e instanceof BaseError) {
     const raw = e.walk((x) => typeof (x as { data?: unknown }).data === "string") as { data?: Hex } | null;
     if (raw?.data && raw.data.length >= 10)
-      for (const abi of [vaultAbi, controllerAbi]) {
+      for (const abi of [vaultAbi, controllerAbi, strategyAbi]) {
         try {
           const n = decodeErrorResult({ abi, data: raw.data }).errorName as string;
           return PLAIN[n] ?? n;
@@ -302,7 +308,9 @@ export function txError(e: unknown): string {
   }
   return e instanceof Error ? e.message : String(e);
 }
-export type Run = { label: string; to: Address; data: Hex };
+/** `data` can be made at the last moment, for prices that go stale. */
+export type Run = { label: string; to: Address; data: Hex | (() => Promise<Hex>) };
+const dataOf = (x: Run) => (typeof x.data === "function" ? x.data() : x.data);
 type S = "todo" | "now" | "done" | "fail";
 // A wallet that can't batch, or whose owner declined to turn batching on, answers with one of these. Nothing has been sent then.
 const NO_BATCH = [4200, 5700, 5710, 5740, 5750, 5760, -32601, -32602, -32004];
@@ -329,7 +337,7 @@ export function useRun() {
         const can = (await wallet.getCapabilities({ account: address, chainId: chain.id }).catch(() => undefined))?.atomic?.status;
         if (can === "supported" || can === "ready") {
           setState(list.map(() => "now"));
-          id = (await wallet.sendCalls({ account: address, chain, forceAtomic: true, calls: list.map((x) => ({ to: x.to, data: x.data })) })).id;
+          id = (await wallet.sendCalls({ account: address, chain, forceAtomic: true, calls: await Promise.all(list.map(async (x) => ({ to: x.to, data: await dataOf(x) }))) })).id;
           const s = await wallet.waitForCallsStatus({ id, timeout: 180_000 });
           if (s.status !== "success") throw new Error("The batch failed on chain. Nothing was changed.");
           setState(list.map(() => "done"));
@@ -351,7 +359,7 @@ export function useRun() {
     for (let i = 0; i < list.length && ok; i++) {
       mark(i, "now");
       try {
-        const tx = { account: address, to: list[i].to, data: list[i].data };
+        const tx = { account: address, to: list[i].to, data: await dataOf(list[i]) };
         // A node can lag a block behind the previous step, so later steps get a few tries.
         let gas: bigint | undefined;
         for (let n = 0; gas === undefined; n++) {
@@ -526,6 +534,8 @@ export function Curator({ v }: { v: Vault }) {
   const c = v.curator ?? { name: short(v.owner) };
   return <span className="asset" style={{ gap: 8, display: "inline-flex" }}><TokenIcon t={{ symbol: c.name, icon: c.logoUrl }} z={24} />{c.name}</span>;
 }
+/** Anyone can create a vault, under any name. This marks the ones that neither Spine nor a known curator stands behind. */
+export const Unverified = ({ v }: { v: Vault }) => (v.curator || v.listed ? null : <span className="tag" title="Spine does not know who runs this vault">Unverified</span>);
 export const Addr = ({ a }: { a?: string }) => (a && !/^0x0{40}$/.test(a) ? <a className="addr" href={`${EXPLORER}/address/${a}`} target="_blank" rel="noreferrer" title={a}>{short(a)}</a> : <span className="mute">Not set</span>);
 export const Net = () => <div className="netbox"><MonadMark /><div><span>Network</span>Monad</div></div>;
 export function Loading({ q, what }: { q: { isLoading: boolean; isPending: boolean; error: unknown }; what: string }) {

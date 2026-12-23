@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { use, useState } from "react";
 import { encodeFunctionData, erc20Abi, formatUnits, parseUnits } from "viem";
 import { Empty, fa, fmt, Kv, nf, Seg, Stats, tok, usd } from "@/components/spine/kit";
-import { Addr, Curator, indexer, Loading, Net, Steps, TokenIcon, useGate, useMe, useRun, useVault } from "@/monad/app";
+import { Addr, Curator, indexer, Loading, Net, Steps, TokenIcon, Unverified, useGate, useMe, useRun, useVault } from "@/monad/app";
 import { ApyValue, useNetApy } from "@/monad/apy";
 import { History } from "@/monad/history";
 import { Allocation } from "@/monad/pie";
@@ -23,7 +23,7 @@ export default function Lend({ params }: { params: Promise<{ vault: string }> })
   return (
     <section className="page wrap">
       <Link className="back" href="/monad">← Lending markets</Link>
-      <div className="dh"><div className="l"><TokenIcon t={v.asset} z={44} /><div><h1>{v.name} <span className="tk">{v.symbol}</span></h1><div className="meta"><Curator v={v} /> <Addr a={v.address} />{v.paused && <span className="tag r">Paused</span>}</div></div></div><Net /></div>
+      <div className="dh"><div className="l"><TokenIcon t={v.asset} z={44} /><div><h1>{v.name} <span className="tk">{v.symbol}</span> <Unverified v={v} /></h1><div className="meta"><Curator v={v} /> <Addr a={v.address} />{v.paused && <span className="tag r">Paused</span>}</div></div></div><Net /></div>
       <div className="split">
         <div className="mgap">
           <div className="card">

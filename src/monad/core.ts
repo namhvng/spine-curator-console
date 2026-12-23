@@ -36,6 +36,8 @@ const SHARPBYTE = ["0x07A1eC352EF67BB5b8b75A7fF9540b27f9a53d71", "0x73fceD2CB243
 /** Launched for SharpByte. Shown on Earn for everyone, before Spine lists them. */
 /** Spine's two test vaults, left out of Earn and Borrow for now. Still under Vaults, in Portfolio and at their own address. */
 const HIDDEN = ["0x30cbe526417efa1badec491d3771dad717380913", "0x38cc0dae2c4305c16f3d702f9a0260599e14654f"];
+/** Every vault made from this moment on (December 22, 2026, 11:28 PM Pacific) is listed by itself. Older ones only if Spine or SHARPBYTE_VAULTS lists them. */
+export const LIST_SINCE = 1_798_010_880;
 export const isHidden = (a: string) => HIDDEN.includes(a.toLowerCase());
 export const SHARPBYTE_VAULTS = ["0xCaEDa662C6180f6242191E911904a786d177372B"].map((a) => a.toLowerCase());
 const curatorOf = (vault: string, listed: { name: string; logoUrl?: string } | undefined, owner?: string) =>
@@ -152,6 +154,10 @@ export const controllerAbi = parseAbi([
   "function badDebtInfo() view returns (uint256 total, uint256 repaid)",
   "function depositCollateral(address borrower, address collateralToken, uint256 amount)",
   "function withdrawCollateral(address borrower, address collateralToken, uint256 amount)",
+  "function brokerOf(address user) view returns (address)",
+  "function setBroker(address broker)",
+  "error InsufficientCollateralBalance()",
+  "error NoPermission()",
   "function borrow(address borrower, address collateralToken, uint32 maturity, uint16 interestRate, uint256 assets, bytes callbackData) returns (uint256 debtAmount, bytes res)",
   "function repay(address borrower, address collateralToken, uint32 maturity, uint16 interestRate, uint256 debtAmount, bytes callbackData) returns (uint256 tokenAmountIn, bytes res)",
   "function addBorrowConfigs((address collateralToken, uint32 maturity, uint16 interestRate, uint16 earlyExitPenalty, uint32 gracePeriod, uint256 borrowLimit, uint256 borrowMinAmount)[] configs)",

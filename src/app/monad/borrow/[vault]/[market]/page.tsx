@@ -3,7 +3,8 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { encodeFunctionData, erc20Abi, formatUnits, parseUnits } from "viem";
 import { Empty, fa, Kv, Meter, nf, pct, Seg, Stats } from "@/components/spine/kit";
-import { Addr, Loading, Net, Steps, TokenIcon, useGate, useMe, useNow, useRun, useVault, type Run } from "@/monad/app";
+import { Addr, Loading, Net, Steps, TokenIcon, Unverified, useGate, useMe, useNow, useRun, useVault, type Run } from "@/monad/app";
+import { Exit, Multiply, usePt } from "@/monad/multiply";
 import { DepthChart, Terms } from "@/monad/depth";
 import { controllerAbi, feedStale, health, minOf, owedAtMaturity, presentValue, roomFor, span, splitBorrow, type Market, type Position, type Vault } from "@/monad/core";
 
@@ -27,7 +28,7 @@ export default function MarketPage({ params }: { params: Promise<{ vault: string
   return (
     <section className="page wrap">
       <Link className="back" href="/monad/borrow">← Borrow markets</Link>
-      <div className="dh"><div className="l"><span className="ics"><TokenIcon t={v.asset} z={44} /><TokenIcon t={c.token} z={32} /></span><div><h1>Borrow {s} <span className="tk">with {c.token.symbol}</span></h1><div className="meta">{v.name} · <Addr a={v.address} /></div></div></div><Net /></div>
+      <div className="dh"><div className="l"><span className="ics"><TokenIcon t={v.asset} z={44} /><TokenIcon t={c.token} z={32} /></span><div><h1>Borrow {s} <span className="tk">with {c.token.symbol}</span></h1><div className="meta">{v.name} <Unverified v={v} /> · <Addr a={v.address} /></div></div></div><Net /></div>
       {stale && <p className="note note-warn">A price feed is out of date, so borrowing is likely to fail until it updates.</p>}
       <Terms v={v} m={m} now={now} />
       <div className="split">
@@ -54,7 +55,8 @@ export default function MarketPage({ params }: { params: Promise<{ vault: string
 }
 
 function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant: (n: number) => void }) {
-  const [mode, setMode] = useState<"borrow" | "collateral">("borrow");
+  const [mode, setMode] = useState<"borrow" | "collateral" | "loop" | "exit">("borrow");
+  const pt = usePt(m);
   const [add, setAdd] = useState("");
   const [take, setTake] = useState("");
   const { data: me } = useMe(v);
@@ -94,7 +96,8 @@ function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant
   };
   return (
     <div className="card panel">
-      <Seg value={mode} onChange={(x) => { setMode(x); setAdd(""); setTake(""); }} options={[["borrow", "Borrow"], ["collateral", "Withdraw"]]} />
+      <Seg value={mode} onChange={(x) => { setMode(x); setAdd(""); setTake(""); }} options={[["borrow", "Borrow"], ...(pt ? [["loop", "Multiply"], ["exit", "Exit"]] as ["loop" | "exit", string][] : []), ["collateral", "Withdraw"]]} />
+      {mode === "loop" ? <Multiply v={v} m={m} now={now} /> : mode === "exit" ? <Exit v={v} m={m} now={now} /> : <>
       {mode === "borrow" && <div className="amt"><div className="t"><span>Add collateral</span><span><TokenIcon t={c.token} z={18} />{c.token.symbol}</span></div><input id="collateral" inputMode="decimal" placeholder="0.00" value={add} onChange={(e) => setAdd(e.target.value)} aria-label="Collateral amount" /><div className="cap"><span>Wallet<b>{fa(mine.wallet, c.token.decimals, c.token.symbol)}</b></span><button className="max" onClick={() => setAdd(formatUnits(mine.wallet, c.token.decimals))}>Max</button></div></div>}
       <div className="amt"><div className="t"><span>{mode === "borrow" ? "Borrow" : "Withdraw collateral"}</span><span><TokenIcon t={mode === "borrow" ? v.asset : c.token} z={18} />{mode === "borrow" ? s : c.token.symbol}</span></div><input id="take" inputMode="decimal" placeholder="0.00" value={take} onChange={(e) => setTake(e.target.value)} aria-label={mode === "borrow" ? "Borrow amount" : "Withdraw amount"} /><div className="cap"><span>{mode === "borrow" ? "Up to max LTV" : "Deposited"}<b>{mode === "borrow" ? `${nf(room)} ${s}` : fa(mine.deposited, c.token.decimals, c.token.symbol)}</b></span></div></div>
       {mode === "borrow" && <><Kv k="Fixed rate" v={avg ? `${nf(avg)}%` : "—"} /><Kv k="Owed at maturity" v={owed > Z ? fa(owed, d, s) : "—"} /></>}
@@ -102,7 +105,7 @@ function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant
       <div className="err">{(add || take) && bad}</div>
       <button className="go" disabled={gate.ready && (r.busy || !me || Boolean(bad) || (a <= Z && b <= Z))} onClick={gate.ready ? go : gate.act}>{gate.ready ? (r.busy ? "Working…" : mode === "collateral" ? `Withdraw ${c.token.symbol}` : b > Z ? `Borrow ${s}` : `Deposit ${c.token.symbol}`) : gate.label}</button>
       {plan.parts.length > 1 && mode === "borrow" && <p className="hint">This uses {plan.parts.length} offers, with one transaction each.</p>}
-      <Steps r={r} />
+      <Steps r={r} /></>}
     </div>
   );
 }

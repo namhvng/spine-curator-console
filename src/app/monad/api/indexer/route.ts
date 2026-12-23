@@ -6,7 +6,7 @@ const ADDR = /^0x[0-9a-fA-F]{40}$/;
 const page = (n: number) => `first: ${n}, orderBy: blockTimestamp, orderDirection: desc`;
 
 const Q: Record<string, (a: string) => string> = {
-  vaults: () => `{ spineVaultCreateds { spineVaultAddress } }`,
+  vaults: () => `{ spineVaultCreateds(first: 1000, orderBy: blockTimestamp, orderDirection: desc) { spineVaultAddress blockTimestamp } }`,
   created: (a) => `{ spineVaultCreateds(first: 1, where: { spineVaultAddress: "${a}" }) { blockTimestamp transactionHash } }`,
   suppliers: (a) => `{ deposits(${page(1000)}, where: { source: "${a}" }) { owner } }`,
   timelocks: (a) => `{

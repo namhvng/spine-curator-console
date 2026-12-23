@@ -5,7 +5,7 @@ import { useState } from "react";
 import { isAddress } from "viem";
 import { SearchBox } from "@/components/spine/bits";
 import { Empty, fa, Stats, tok, usd } from "@/components/spine/kit";
-import { Curator, LogoStack, Net, TokenIcon, useMonad, useMorphoVaults, useVaults } from "@/monad/app";
+import { Curator, LogoStack, Net, TokenIcon, Unverified, useMonad, useMorphoVaults, useVaults } from "@/monad/app";
 import { ApyValue, useNetApy } from "@/monad/apy";
 import type { Vault } from "@/monad/core";
 
@@ -20,8 +20,6 @@ export default function Earn() {
   const vaults = data?.vaults ?? [];
   const { data: morpho } = useMorphoVaults(vaults.map((v) => v.asset.address));
   const net = useNetApy(vaults);
-  const apy = (v: Vault) => net.of(v)?.total ?? 0;
-  const best = [...vaults].sort((a, b) => apy(b) - apy(a))[0];
   const rows = vaults.filter((v) => `${v.name} ${v.asset.symbol} ${v.collaterals.map((c) => c.token.symbol).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()));
   const go = () => { if (isAddress(addr.trim())) { open(addr.trim() as `0x${string}`); router.push(`/monad/lend/${addr.trim()}`); } };
   return (
@@ -29,10 +27,8 @@ export default function Earn() {
       <div className="ph"><div><h1>Lending markets</h1><p>Compare vaults by curator, strategy, liquidity and net yield.</p></div><Net /></div>
       <div className="card">
         <Stats items={[
-          ["Total deposits", usd(vaults.reduce((s, v) => s + val(v, v.totalAssets), 0)), `Across ${vaults.length} vault${vaults.length === 1 ? "" : "s"}`],
+          ["Total deposits", usd(vaults.reduce((s, v) => s + val(v, v.totalAssets), 0))],
           ["Available liquidity", usd(vaults.reduce((s, v) => s + val(v, v.available), 0))],
-          ["Best APY", <ApyValue key="best" a={best && net.of(best)} loading={net.loading} />, best && apy(best) > 0 ? best.name : "No yield yet", "v"],
-          ["Strategies", new Set(vaults.flatMap((v) => v.subVaults.filter((s) => s.active).map((s) => s.address))).size],
         ]} />
         <div className="tbar"><SearchBox value={q} onChange={setQ} placeholder="Search vault or asset" label="Search vaults" /></div>
         <div className="scroll">
@@ -41,7 +37,7 @@ export default function Earn() {
             <tbody>
               {rows.map((v) => (
                 <tr key={v.address} className="lnk" onClick={() => router.push(`/monad/lend/${v.address}`)}>
-                  <td data-l="Vault"><Link className="asset" href={`/monad/lend/${v.address}`} onClick={(e) => e.stopPropagation()}><TokenIcon t={v.asset} /><div>{v.name}<small>{v.asset.symbol} · {v.symbol}</small></div></Link></td>
+                  <td data-l="Vault"><Link className="asset" href={`/monad/lend/${v.address}`} onClick={(e) => e.stopPropagation()}><TokenIcon t={v.asset} /><div>{v.name} <Unverified v={v} /><small>{v.asset.symbol} · {v.symbol}</small></div></Link></td>
                   <td data-l="Curator"><Curator v={v} /></td>
                   <td data-l="Strategy"><LogoStack items={v.subVaults.filter((s) => s.active).map((s) => ({ id: s.address, name: s.name, icon: s.logo ?? (morpho?.has(s.address.toLowerCase()) ? "/logos/morpho.png" : undefined) }))} /></td>
                   <td data-l="Collateral"><LogoStack items={v.collaterals.map((c) => ({ id: c.token.address, name: c.token.symbol, icon: c.token.icon }))} /></td>
