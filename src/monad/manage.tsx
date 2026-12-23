@@ -1,6 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { encodeFunctionData, erc20Abi, erc4626Abi, formatUnits, isAddress, isAddressEqual, maxUint256, zeroAddress, type Address, type Hex } from "viem";
 import { useAccount } from "wagmi";
 import { SearchBox } from "@/components/spine/bits";
@@ -9,7 +9,7 @@ import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useM
 import { AAVE, aavePoolAbi, abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, PRESETS, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Preset, type Vault, type Which } from "./core";
 import { Borrowers, FeedCard, RewardTokens, Roles, Suppliers } from "./extra";
 import { History } from "./history";
-import { DepthCard } from "./depth";
+import { DepthChart } from "./depth";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
 const Z = BigInt(0);
@@ -49,7 +49,7 @@ const useAdd = () => useMonad((s) => s.add);
 // ---- creditbooks ----
 export function Credit({ v }: { v: Vault }) {
   const [edit, setEdit] = useState<Collateral | "new">();
-  const [mk, setMk] = useState<Market | "new">();
+  const [mk, setMk] = useState<"new">();
   const now = useNow(60);
   const add = useAdd();
   return (
@@ -62,15 +62,46 @@ export function Credit({ v }: { v: Vault }) {
         </tbody></table></div> : <Empty><b>No collateral yet.</b></Empty>}
       </div>
       <div className="card">
-        <div className="mhead"><h2>Markets and offers</h2><button className="btn" disabled={!v.collaterals.length} onClick={() => setMk(mk === "new" ? undefined : "new")}>Create market</button></div>
-        {mk && <MarketForm key={mk === "new" ? "new" : mk.key} v={v} m={mk === "new" ? undefined : mk} done={() => setMk(undefined)} />}
-        {v.markets.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Market</th><th>Maturity</th><th>Rate</th><th>Limit</th><th>Used</th><th></th></tr></thead><tbody>
-          {v.markets.flatMap((m) => (m.offers.some((o) => o.limit > Z || o.borrowed > Z) ? m.offers.filter((o) => o.limit > Z || o.borrowed > Z) : m.offers).map((o, i) => <tr key={m.key + o.rate}><td>{i === 0 ? <span className="asset"><TokenIcon t={m.collateral.token} z={24} />{m.collateral.token.symbol}</span> : ""}</td><td data-l="Maturity">{i === 0 ? <>{day(m.maturity)}{m.maturity <= now && <> <span className="tag a">Ended</span></>}</> : ""}</td><td data-l="Rate">{o.rate / 100}%</td><td data-l="Limit">{o.limit > Z ? fa(o.limit, v.asset.decimals, v.asset.symbol) : "Closed"}</td><td data-l="Used">{fa(o.borrowed, v.asset.decimals, v.asset.symbol)}</td><td>{i === 0 && <button className="sbtn" onClick={() => setMk(m)}>Edit offers</button>}</td></tr>))}
-        </tbody></table></div> : <Empty><b>No markets yet.</b></Empty>}
+        <div className="mhead"><h2>Markets</h2><button className="btn" disabled={!v.collaterals.length} onClick={() => setMk(mk ? undefined : "new")}>Create market</button></div>
+        {mk && <MarketForm v={v} done={() => setMk(undefined)} />}
+        <Markets v={v} now={now} />
       </div>
-      <DepthCard v={v} now={now} />
       <LoanCheck v={v} />
     </div>
+  );
+}
+
+/** One row a market, as in Spine's app. A row opens to its offers, and Edit changes them in the same place. */
+function Markets({ v, now }: { v: Vault; now: number }) {
+  const [open, setOpen] = useState<{ key: string; edit: boolean }>();
+  const d = v.asset.decimals, s = v.asset.symbol;
+  const list = [...v.markets].sort((a, b) => Number(a.maturity <= now) - Number(b.maturity <= now) || a.maturity - b.maturity);
+  if (!list.length) return <Empty><b>No markets yet.</b></Empty>;
+  return (
+    <div className="scroll"><table className="tb stack la mkts"><thead><tr><th>Collateral</th><th>Maturity</th><th>Rates</th><th>Offered</th><th>Lent out</th><th>Used</th><th></th></tr></thead><tbody>
+      {list.map((m) => {
+        const live = m.offers.filter((o) => o.limit > Z || o.borrowed > Z), on = open?.key === m.key, ended = m.maturity <= now;
+        const offered = live.reduce((t, o) => t + o.limit, Z), lent = live.reduce((t, o) => t + o.borrowed, Z), used = offered > Z ? Number(lent) / Number(offered) : 0;
+        const flip = () => setOpen(on && !open.edit ? undefined : { key: m.key, edit: false });
+        return (
+          <Fragment key={m.key}>
+            <tr className={`lnk${on ? " on" : ""}${ended ? " past" : ""}`} onClick={flip}>
+              <td><button className="asset" aria-expanded={on} onClick={(e) => { e.stopPropagation(); flip(); }}><TokenIcon t={m.collateral.token} z={28} />{m.collateral.token.symbol}</button></td>
+              <td data-l="Maturity">{day(m.maturity)}{ended ? <span className="tag a">Ended</span> : <small>{span(m.maturity - now)} left</small>}</td>
+              <td data-l="Rates" className="green">{live.length ? (live.length > 1 ? `${live[0].rate / 100}–${live[live.length - 1].rate / 100}%` : `${live[0].rate / 100}%`) : <span className="mute">Closed</span>}</td>
+              <td data-l="Offered">{fa(offered, d, s)}</td><td data-l="Lent out">{lent > Z ? fa(lent, d, s) : `0 ${s}`}</td><td data-l="Used"><Meter f={used} />{pct(used, 0)}</td>
+              <td><button className="sbtn" onClick={(e) => { e.stopPropagation(); setOpen(on && open.edit ? undefined : { key: m.key, edit: true }); }}>Edit</button></td>
+            </tr>
+            {on && <tr className="more"><td colSpan={7}>{open.edit ? <MarketForm key={m.key} v={v} m={m} done={() => setOpen(undefined)} /> : (
+              <div className="mk-open">
+                {!ended && offered > Z ? <DepthChart v={v} m={m} now={now} /> : <span />}
+                <table className="tb la"><thead><tr><th>Rate</th><th>Limit</th><th>Lent out</th></tr></thead><tbody>{(live.length ? live : m.offers).map((o) => <tr key={o.rate}><td className="green">{o.rate / 100}%</td><td>{o.limit > Z ? fa(o.limit, d, s) : "Closed"}</td><td>{o.borrowed > Z ? fa(o.borrowed, d, s) : "0"}</td></tr>)}</tbody></table>
+              </div>
+            )}</td></tr>}
+          </Fragment>
+        );
+      })}
+    </tbody></table></div>
   );
 }
 

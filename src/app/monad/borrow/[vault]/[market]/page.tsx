@@ -59,6 +59,7 @@ function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant
   const pt = usePt(m);
   const [add, setAdd] = useState("");
   const [take, setTake] = useState("");
+  const to = (x: typeof mode) => { setMode(x); setAdd(""); setTake(""); };
   const { data: me } = useMe(v);
   const gate = useGate();
   const r = useRun();
@@ -96,7 +97,8 @@ function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant
   };
   return (
     <div className="card panel">
-      <Seg value={mode} onChange={(x) => { setMode(x); setAdd(""); setTake(""); }} options={[["borrow", "Borrow"], ...(pt ? [["loop", "Multiply"], ["exit", "Exit"]] as ["loop" | "exit", string][] : []), ["collateral", "Withdraw"]]} />
+      {mode === "exit" || mode === "collateral" ? <div className="back2"><button onClick={() => to(mode === "exit" ? "loop" : "borrow")}>← Back</button><b>{mode === "exit" ? "Exit position" : "Withdraw collateral"}</b></div>
+        : pt && <Seg value={mode} onChange={to} options={[["borrow", "Borrow"], ["loop", "Multiply"]]} />}
       {mode === "loop" ? <Multiply v={v} m={m} now={now} /> : mode === "exit" ? <Exit v={v} m={m} now={now} /> : <>
       {mode === "borrow" && <div className="amt"><div className="t"><span>Add collateral</span><span><TokenIcon t={c.token} z={18} />{c.token.symbol}</span></div><input id="collateral" inputMode="decimal" placeholder="0.00" value={add} onChange={(e) => setAdd(e.target.value)} aria-label="Collateral amount" /><div className="cap"><span>Wallet<b>{fa(mine.wallet, c.token.decimals, c.token.symbol)}</b></span><button className="max" onClick={() => setAdd(formatUnits(mine.wallet, c.token.decimals))}>Max</button></div></div>}
       <div className="amt"><div className="t"><span>{mode === "borrow" ? "Borrow" : "Withdraw collateral"}</span><span><TokenIcon t={mode === "borrow" ? v.asset : c.token} z={18} />{mode === "borrow" ? s : c.token.symbol}</span></div><input id="take" inputMode="decimal" placeholder="0.00" value={take} onChange={(e) => setTake(e.target.value)} aria-label={mode === "borrow" ? "Borrow amount" : "Withdraw amount"} /><div className="cap"><span>{mode === "borrow" ? "Up to max LTV" : "Deposited"}<b>{mode === "borrow" ? `${nf(room)} ${s}` : fa(mine.deposited, c.token.decimals, c.token.symbol)}</b></span></div></div>
@@ -106,6 +108,8 @@ function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant
       <button className="go" disabled={gate.ready && (r.busy || !me || Boolean(bad) || (a <= Z && b <= Z))} onClick={gate.ready ? go : gate.act}>{gate.ready ? (r.busy ? "Working…" : mode === "collateral" ? `Withdraw ${c.token.symbol}` : b > Z ? `Borrow ${s}` : `Deposit ${c.token.symbol}`) : gate.label}</button>
       {plan.parts.length > 1 && mode === "borrow" && <p className="hint">This uses {plan.parts.length} offers, with one transaction each.</p>}
       <Steps r={r} /></>}
+      {mode === "borrow" && mine.deposited > Z && <button className="more2" onClick={() => to("collateral")}>Withdraw collateral</button>}
+      {mode === "loop" && me?.positions.some((p) => p.collateral.toLowerCase() === c.token.address.toLowerCase()) && <button className="more2" onClick={() => to("exit")}>Exit position</button>}
     </div>
   );
 }

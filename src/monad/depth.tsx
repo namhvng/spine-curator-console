@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { fa, nf, Seg } from "@/components/spine/kit";
+import { nf } from "@/components/spine/kit";
 import { roomFor, units, type Market, type Vault } from "./core";
 
 const Z = BigInt(0);
@@ -57,19 +57,3 @@ export function Terms({ v, m, now }: { v: Vault; m: Market; now: number }) {
   return <nav className="tabs subtabs terms" aria-label="Maturity">{list.map((x) => <Link key={x.key} className={x.key === m.key ? "on" : ""} aria-current={x.key === m.key ? "page" : undefined} href={`/monad/borrow/${v.address}/${x.key}`}>{day(x.maturity)}<small>{left(x.maturity - now)}</small></Link>)}</nav>;
 }
 const left = (s: number) => (s <= 0 ? "ended" : s < 86400 ? "under a day" : `${Math.round(s / 86400)} days`);
-
-/** The same chart on the curator's page, with a switch between markets. */
-export function DepthCard({ v, now }: { v: Vault; now: number }) {
-  const list = v.markets.filter((x) => x.maturity > now && x.offers.some((o) => o.limit > Z)).sort((a, b) => a.collateral.token.symbol.localeCompare(b.collateral.token.symbol) * -1 || a.maturity - b.maturity);
-  const [key, setKey] = useState("");
-  const m = list.find((x) => x.key === key) ?? list[0];
-  if (!m) return null;
-  const total = m.offers.reduce((t, o) => t + roomFor(o, now), Z);
-  return (
-    <div className="card">
-      <div className="mhead"><div><h2>Depth</h2><p>{fa(total, v.asset.decimals, v.asset.symbol)} left to borrow against {m.collateral.token.symbol}, due {day(m.maturity)}.</p></div>
-        <Seg value={m.key} onChange={setKey} options={list.map((x) => [x.key, `${x.collateral.token.symbol.startsWith("PT-") ? x.collateral.token.symbol.split("-").slice(0, 2).join("-") : x.collateral.token.symbol} · ${day(x.maturity)}`])} /></div>
-      <DepthChart v={v} m={m} now={now} />
-    </div>
-  );
-}
