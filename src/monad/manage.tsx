@@ -168,12 +168,17 @@ function MarketForm({ v, m, done }: { v: Vault; m?: Market; done: () => void }) 
     parsed.some((r) => r.old && r.l !== undefined && r.l > Z && r.l < r.old.borrowed) && "A limit is below what is already borrowed. Use 0 to close the offer",
   ].filter(Boolean) as string[];
   const cfg = (b: number, l: bigint) => ({ collateralToken: token as Address, maturity, interestRate: b, earlyExitPenalty: eb!, gracePeriod: gs, borrowLimit: l, borrowMinAmount: mn! });
-  const terms = o0 && (eb !== o0.earlyExit || gs !== o0.grace || mn !== o0.min);
+  // The contract sets the early exit penalty and grace period when an offer is made, and ignores later edits to them without an error.
+  // So an offer nobody has borrowed from is taken down and put back with the new terms. One with loans keeps its terms.
+  const terms = Boolean(o0 && (eb !== o0.earlyExit || gs !== o0.grace)), again = parsed.filter((r) => terms && r.old && r.old.borrowed === Z && r.l !== undefined && r.l > Z), stuck = terms ? parsed.filter((r) => r.old && r.old.borrowed > Z) : [];
+  const later = terms && again.length > 0 && (v.delays["controller:addBorrowConfigs"] ?? 0) > (v.delays["controller:removeBorrowConfig"] ?? 0);
   const save = () => {
     const sym = v.collaterals.find((c) => c.token.address === token)?.token.symbol ?? "";
     const calls: Call[] = [];
     const fresh = parsed.filter((r) => !r.old && r.l! > Z);
-    parsed.filter((r) => r.old && (r.l !== r.old.limit || terms)).forEach((r) => calls.push(changeCall(v, "controller", "setBorrowConfig", [cfg(r.old!.rate, r.l!)], r.l === Z ? `Close the ${r.old!.rate / 100}% ${sym} offer` : `Change the ${r.old!.rate / 100}% ${sym} offer`)));
+    again.forEach((r) => calls.push(changeCall(v, "controller", "removeBorrowConfig", [token, maturity, r.old!.rate], `Take down the ${r.old!.rate / 100}% ${sym} offer to change its terms`)));
+    if (again.length) calls.push(changeCall(v, "controller", "addBorrowConfigs", [again.map((r) => cfg(r.old!.rate, r.l!))], `Put back ${again.length} ${sym} offer${again.length > 1 ? "s" : ""}: ${eb! / 100}% early exit, ${gs / 3600} hours grace`));
+    parsed.filter((r) => r.old && !again.includes(r) && (r.l !== r.old.limit || mn !== r.old.min)).forEach((r) => calls.push(changeCall(v, "controller", "setBorrowConfig", [cfg(r.old!.rate, r.l!)], r.l === Z ? `Close the ${r.old!.rate / 100}% ${sym} offer` : `Change the ${r.old!.rate / 100}% ${sym} offer`)));
     if (fresh.length) calls.push(changeCall(v, "controller", "addBorrowConfigs", [fresh.map((r) => cfg(r.b!, r.l!))], m ? `Add ${fresh.length} ${sym} offer${fresh.length > 1 ? "s" : ""}` : `Create ${sym} market, ${day(maturity)}`));
     if (calls.length) add(calls);
     done();
@@ -201,6 +206,8 @@ function MarketForm({ v, m, done }: { v: Vault; m?: Market; done: () => void }) 
       <div className="scroll"><table className="tb la offers"><thead><tr><th>Fixed rate (%)</th><th>Limit at maturity ({v.asset.symbol})</th><th></th></tr></thead><tbody>
         {rows.map((r, i) => <tr key={i}><td><input aria-label="Rate" inputMode="decimal" value={r.rate} disabled={Boolean(r.old)} onChange={(e) => upd(i, "rate", e.target.value)} /></td><td><input aria-label="Limit" inputMode="decimal" value={r.limit} onChange={(e) => upd(i, "limit", e.target.value)} /></td><td>{r.old ? <><button className="sbtn" onClick={() => upd(i, "limit", "0")}>Close</button> {r.old.borrowed === Z && <button className="sbtn r" onClick={() => { add(changeCall(v, "controller", "removeBorrowConfig", [token, maturity, r.old!.rate], `Remove the ${r.old!.rate / 100}% offer`)); done(); }}>Remove</button>}</> : <button className="sbtn" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}</td></tr>)}
       </tbody></table></div>
+      {stuck.length > 0 && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>{stuck.map((r) => `${r.old!.rate / 100}%`).join(", ")} already has loans, so it keeps its early exit penalty and grace period.</p>}
+      {later && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>These offers come down first and return when the timelock on adding offers ends.</p>}
       <div className="mact" style={{ paddingTop: 12 }}><button className="btn" onClick={() => setRows([...rows, { rate: "", limit: "" }])}>Add an offer</button><button className="btn btn-primary" disabled={errs.length > 0 || !filled.length} onClick={save}>Add to changes</button><button className="btn" onClick={done}>Cancel</button>{filled.length > 0 && errs[0] && <span className="err">{errs[0]}</span>}</div>
     </>
   );

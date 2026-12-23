@@ -57,3 +57,4 @@ main:has(.mtray){padding-bottom:440px!important}
 .monad .mkts tr.more>td{padding:0;text-align:left;white-space:normal}.monad .mkts tr.more:hover>td{background:none}
 .monad .mk-open{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;align-items:start;padding:8px 0}.monad .mk-open .tb td,.monad .mk-open .tb th{padding:8px 14px;background:none}
 @media(max-width:760px){.monad .mk-open{grid-template-columns:minmax(0,1fr)}}
+.monad .panel .elsewhere{text-align:center;font-size:14px;color:var(--mute);padding:20px 0 4px}.monad .panel .elsewhere .go{display:grid;place-items:center;margin-top:16px;text-decoration:none}

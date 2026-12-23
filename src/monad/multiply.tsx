@@ -12,6 +12,8 @@ const parse = (s: string, d: number) => { try { return parseUnits(s.replace(/,/g
 const big = (n: number, d: number) => BigInt(Math.max(0, Math.floor(n * 10 ** Math.min(d, 9)))) * BigInt(10) ** BigInt(Math.max(0, d - 9));
 const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 1200);
 
+/** Every PT Pendle trades on Monad. */
+export const usePts = () => useQuery({ queryKey: ["pt-markets"], staleTime: 300_000, queryFn: ptMarkets }).data ?? {};
 /** Pendle's market for this collateral, if it is a PT that can still be traded. */
 export function usePt(m?: Market) {
   const q = useQuery({ queryKey: ["pt-markets"], staleTime: 300_000, queryFn: ptMarkets });

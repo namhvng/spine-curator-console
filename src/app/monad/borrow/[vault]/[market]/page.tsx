@@ -4,7 +4,7 @@ import { use, useEffect, useState } from "react";
 import { encodeFunctionData, erc20Abi, formatUnits, parseUnits } from "viem";
 import { Empty, fa, Kv, Meter, nf, pct, Seg, Stats } from "@/components/spine/kit";
 import { Addr, Loading, Net, Steps, TokenIcon, Unverified, useGate, useMe, useNow, useRun, useVault, type Run } from "@/monad/app";
-import { Exit, Multiply, usePt } from "@/monad/multiply";
+import { Exit, Multiply, usePt, usePts } from "@/monad/multiply";
 import { DepthChart, Terms } from "@/monad/depth";
 import { controllerAbi, feedStale, health, minOf, owedAtMaturity, presentValue, roomFor, span, splitBorrow, type Market, type Position, type Vault } from "@/monad/core";
 
@@ -57,8 +57,11 @@ export default function MarketPage({ params }: { params: Promise<{ vault: string
 function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant: (n: number) => void }) {
   const [mode, setMode] = useState<"borrow" | "collateral" | "loop" | "exit">("borrow");
   const pt = usePt(m);
+  // Multiply trades through Pendle, so it needs PT collateral. Elsewhere the tab points to the vault's PT market.
+  const pts = usePts(), other = pt ? undefined : v.markets.find((x) => x.maturity > now && (pts[x.collateral.token.address.toLowerCase()]?.expiry ?? 0) > now && x.offers.some((o) => roomFor(o, now) > Z));
   const [add, setAdd] = useState("");
   const [take, setTake] = useState("");
+  useEffect(() => { if (location.hash === "#multiply") setMode("loop"); }, []);
   const to = (x: typeof mode) => { setMode(x); setAdd(""); setTake(""); };
   const { data: me } = useMe(v);
   const gate = useGate();
@@ -98,8 +101,8 @@ function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant
   return (
     <div className="card panel">
       {mode === "exit" || mode === "collateral" ? <div className="back2"><button onClick={() => to(mode === "exit" ? "loop" : "borrow")}>← Back</button><b>{mode === "exit" ? "Exit position" : "Withdraw collateral"}</b></div>
-        : pt && <Seg value={mode} onChange={to} options={[["borrow", "Borrow"], ["loop", "Multiply"]]} />}
-      {mode === "loop" ? <Multiply v={v} m={m} now={now} /> : mode === "exit" ? <Exit v={v} m={m} now={now} /> : <>
+        : (pt || other) && <Seg value={mode} onChange={to} options={[["borrow", "Borrow"], ["loop", "Multiply"]]} />}
+      {mode === "loop" && !pt ? <div className="elsewhere"><p>Multiply works with PT collateral, not {c.token.symbol}.</p>{other && <Link className="go" href={`/monad/borrow/${v.address}/${other.key}#multiply`}>Multiply {other.collateral.token.symbol}</Link>}</div> : mode === "loop" ? <Multiply v={v} m={m} now={now} /> : mode === "exit" ? <Exit v={v} m={m} now={now} /> : <>
       {mode === "borrow" && <div className="amt"><div className="t"><span>Add collateral</span><span><TokenIcon t={c.token} z={18} />{c.token.symbol}</span></div><input id="collateral" inputMode="decimal" placeholder="0.00" value={add} onChange={(e) => setAdd(e.target.value)} aria-label="Collateral amount" /><div className="cap"><span>Wallet<b>{fa(mine.wallet, c.token.decimals, c.token.symbol)}</b></span><button className="max" onClick={() => setAdd(formatUnits(mine.wallet, c.token.decimals))}>Max</button></div></div>}
       <div className="amt"><div className="t"><span>{mode === "borrow" ? "Borrow" : "Withdraw collateral"}</span><span><TokenIcon t={mode === "borrow" ? v.asset : c.token} z={18} />{mode === "borrow" ? s : c.token.symbol}</span></div><input id="take" inputMode="decimal" placeholder="0.00" value={take} onChange={(e) => setTake(e.target.value)} aria-label={mode === "borrow" ? "Borrow amount" : "Withdraw amount"} /><div className="cap"><span>{mode === "borrow" ? "Up to max LTV" : "Deposited"}<b>{mode === "borrow" ? `${nf(room)} ${s}` : fa(mine.deposited, c.token.decimals, c.token.symbol)}</b></span></div></div>
       {mode === "borrow" && <><Kv k="Fixed rate" v={avg ? `${nf(avg)}%` : "—"} /><Kv k="Owed at maturity" v={owed > Z ? fa(owed, d, s) : "—"} /></>}
@@ -109,7 +112,7 @@ function Panel({ v, m, now, onWant }: { v: Vault; m: Market; now: number; onWant
       {plan.parts.length > 1 && mode === "borrow" && <p className="hint">This uses {plan.parts.length} offers, with one transaction each.</p>}
       <Steps r={r} /></>}
       {mode === "borrow" && mine.deposited > Z && <button className="more2" onClick={() => to("collateral")}>Withdraw collateral</button>}
-      {mode === "loop" && me?.positions.some((p) => p.collateral.toLowerCase() === c.token.address.toLowerCase()) && <button className="more2" onClick={() => to("exit")}>Exit position</button>}
+      {mode === "loop" && pt && me?.positions.some((p) => p.collateral.toLowerCase() === c.token.address.toLowerCase()) && <button className="more2" onClick={() => to("exit")}>Exit position</button>}
     </div>
   );
 }
