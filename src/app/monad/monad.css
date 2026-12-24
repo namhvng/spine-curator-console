@@ -1,5 +1,5 @@
 /* Only the Spine Monad pages use these. */
-.mtray{position:fixed;right:16px;bottom:16px;z-index:30;width:min(380px,calc(100vw - 32px));max-height:min(70vh,620px);overflow-y:auto;background:var(--card);border:1px solid var(--line2);border-radius:14px;box-shadow:0 14px 44px rgba(0,0,0,.18);padding:16px}
+.mtray{position:fixed;right:16px;bottom:16px;z-index:30;width:min(380px,calc(100vw - 32px));max-height:min(70vh,620px);overflow-y:auto;background:var(--card);border:1px solid var(--line2);border-radius:12px;box-shadow:0 14px 44px rgba(0,0,0,.18);padding:16px}
 .mtray .queue-head{margin-bottom:8px}.mtray .tl-buttons{margin:12px 0 0}
 .mform{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:12px;padding:16px;align-items:end}
 .mform>label,.mform>div{display:grid;gap:4px;font-size:12px;font-weight:500;color:var(--mute);align-content:end}
@@ -8,7 +8,7 @@
 .mform em,.hint{font-style:normal;font-weight:400;font-size:12px;color:var(--mute)}.mform em.bad{color:var(--red)}
 .mact{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 16px}
 .mhead{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.mhead h2{font-size:18px;font-weight:500}.mhead p{margin:2px 0 0;font-size:14px;color:var(--mute)}
+.mhead h2{font-size:16px;font-weight:500}.mhead p{margin:2px 0 0;font-size:14px;color:var(--mute)}
 .mgap{display:grid;gap:16px}.mgap .card+.card{margin-top:0}
 .mstep{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 12px;padding:16px;border-top:1px solid var(--line);align-items:start}
 .mstep:first-of-type{border-top:0}
@@ -29,32 +29,58 @@ main:has(.mtray){padding-bottom:440px!important}
 @media(max-width:600px){.monad .pills{order:3;width:100%}}
 .monad .liq{border-bottom:1px solid var(--line,rgba(128,128,128,.25))}
 .monad .stk{display:inline-flex;align-items:center;padding-right:32px;vertical-align:middle}
-.monad .stk>span{position:relative;width:24px;height:24px;margin-right:-8px;border-radius:50%;transition:transform .2s ease-in-out}
+.monad .stk>span{position:relative;width:24px;height:24px;margin-right:-8px;border-radius:50%}
 .monad .stk .ic{background-color:var(--card);box-shadow:0 0 0 2px var(--line2)}
-.monad .stk>small{margin-left:16px;font-size:12px;font-weight:500;transition:transform .2s ease-in-out}
-.stk-tip{position:fixed;z-index:1000;transform:translate(-50%,-100%);background:#202020;color:#fcfcfc;border-radius:8px;padding:6px 10px;font:500 12px/1.5 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+.monad .stk>small{margin-left:16px;font-size:12px;font-weight:500}
+.stk-tip{position:fixed;z-index:1000;transform:translate(-50%,-100%);background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 10px;font:500 12px/1.5 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 .monad .fit .tb th,.monad .fit .tb td{padding:12px 10px;white-space:normal}
 .monad .fit .tb th:first-child,.monad .fit .tb td:first-child{padding-left:16px}.monad .fit .tb th:last-child,.monad .fit .tb td:last-child{padding-right:16px}
 .monad .fit .tb td input{width:5em}.monad .fit .sbtn{white-space:nowrap;margin:2px 0}
-@media(max-width:900px) and (min-width:601px){.monad .fit .tb th,.monad .fit .tb td{padding-inline:6px;font-size:13px}}
+@media(max-width:900px) and (min-width:601px){.monad .fit .tb th,.monad .fit .tb td{padding-inline:6px;font-size:14px}}
 .depth{position:relative;padding:10px 16px 6px}.depth svg{display:block;margin:0 -16px;overflow:visible}.depth svg text{font-size:12px;fill:var(--mute);font-variant-numeric:tabular-nums}.depth svg .cap{paint-order:stroke;stroke:var(--card);stroke-width:4px}.depth svg rect:focus{outline:none}
 .depth-tip{position:absolute;z-index:3;transform:translate(-50%,-100%);pointer-events:none;background:var(--card);border:1px solid var(--line2);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:8px 10px;font-size:12px;white-space:nowrap;display:grid;gap:2px}.depth-tip span{display:flex;justify-content:space-between;gap:14px;color:var(--mute)}.depth-tip i{font-style:normal;color:var(--ink)}
 .monad .terms{overflow-x:auto}.monad .terms small{margin-left:6px;color:var(--mute2);font-weight:400}
-.monad .apy{cursor:help;outline-offset:3px;border-radius:3px;white-space:nowrap}.monad .apy .n{text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:4px}
-.apy-tip{position:fixed;z-index:1000;width:230px;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line2);box-shadow:0 6px 20px rgba(0,0,0,.12);border-radius:10px;padding:10px 12px;font:400 12px/1.5 "Hanken Grotesk",system-ui,sans-serif;display:grid;gap:4px}.apy-tip b{font-weight:600}.apy-tip span{display:flex;justify-content:space-between;gap:14px;color:var(--mute)}.apy-tip i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--ink)}.apy-tip .ln{border-top:1px solid var(--line);padding-top:4px;color:var(--ink);font-weight:500}.apy-tip .all{font-weight:600}.apy-tip .all i{color:var(--vio)}
-.hist{position:relative;padding:6px 16px 10px;min-height:252px}.hist svg{display:block;overflow:visible;touch-action:pan-y}.hist svg text{font-size:12px;fill:var(--mute);font-variant-numeric:tabular-nums}.hist .none{display:grid;place-items:center;height:236px;color:var(--mute);font-size:13px;text-align:center}
-.hist .key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute);padding:4px 0 6px}.hist .key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.monad .apy{cursor:help;outline-offset:3px;border-radius:4px;white-space:nowrap}.monad .apy .n{text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:4px}
+.apy-tip{position:fixed;z-index:1000;width:230px;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line2);box-shadow:0 6px 20px rgba(0,0,0,.12);border-radius:8px;padding:10px 12px;font:400 12px/1.5 "Hanken Grotesk",system-ui,sans-serif;display:grid;gap:4px}.apy-tip b{font-weight:600}.apy-tip span{display:flex;justify-content:space-between;gap:14px;color:var(--mute)}.apy-tip i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--ink)}.apy-tip .ln{border-top:1px solid var(--line);padding-top:4px;color:var(--ink);font-weight:500}.apy-tip .all{font-weight:600}.apy-tip .all i{color:var(--vio)}
+.hist{position:relative;padding:6px 16px 10px;min-height:252px}.hist svg{display:block;overflow:visible;touch-action:pan-y}.hist svg text{font-size:12px;fill:var(--mute);font-variant-numeric:tabular-nums}.hist .none{display:grid;place-items:center;height:236px;color:var(--mute);font-size:14px;text-align:center}
+.hist .key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute);padding:4px 0 6px}.hist .key i{display:inline-block;width:10px;height:10px;border-radius:4px;margin-right:6px;vertical-align:-1px}
 .hist .apy-tip{position:absolute;z-index:3;width:230px}.hist .apy-tip.s{width:180px}
-.alloc{display:grid;grid-template-columns:184px minmax(0,1fr);align-items:center}.alloc svg{width:160px;margin-left:16px}.alloc svg circle{transition:stroke-width .15s,opacity .15s}.alloc svg text{font-size:11px;fill:var(--mute)}.alloc svg .big{font-size:18px;font-weight:500;fill:var(--ink)}
+.alloc{display:grid;grid-template-columns:184px minmax(0,1fr);align-items:center}.alloc svg{width:160px;margin-left:16px}.alloc svg circle{transition:opacity .15s}.alloc svg text{font-size:12px;fill:var(--mute)}.alloc svg .big{font-size:16px;font-weight:500;fill:var(--ink)}
 .monad .alloc .tb th,.monad .alloc .tb td{padding:10px 12px;white-space:normal}.monad .alloc .tb th:not(:first-child),.monad .alloc .tb td:not(:first-child){text-align:right;white-space:nowrap}.monad .alloc .tb tr.on td{background:var(--soft)}
-.alloc .who{display:flex;gap:9px;align-items:center}.alloc .who i{flex:none;width:10px;height:10px;border-radius:3px}.alloc .who small{display:block;font-size:12px;color:var(--mute)}
+.alloc .who{display:flex;gap:9px;align-items:center}.alloc .who i{flex:none;width:10px;height:10px;border-radius:4px}.alloc .who small{display:block;font-size:12px;color:var(--mute)}
 @media(max-width:600px){.alloc{grid-template-columns:minmax(0,1fr)}.alloc svg{margin:14px auto 6px}}
-.monad .lev{padding:12px 2px 6px;font-size:13px}.monad .lev>div{display:flex;justify-content:space-between;align-items:center}.monad .lev b{font-weight:600;font-variant-numeric:tabular-nums}.monad .lev input[type=range]{width:100%;margin:8px 0 4px;accent-color:#6e56cf}.monad .lev button{font-size:12px;color:var(--vio);background:none;border:0;padding:4px 0;cursor:pointer}
-.monad .pickt{display:flex;gap:4px}.monad .pickt button{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:8px;border:1px solid transparent;background:none;color:var(--mute);cursor:pointer;font-size:13px}.monad .pickt button.on{border-color:var(--line2);background:var(--card);color:var(--ink)}
-.monad .panel .back2{display:flex;align-items:center;gap:12px;margin-bottom:16px}.monad .panel .back2 b{font-weight:500}.monad .panel .back2 button,.monad .panel .more2{background:none;border:0;padding:4px 0;color:var(--vio);font-size:13px;cursor:pointer}.monad .panel .more2{display:block;margin:10px auto 0}
+.monad .lev{padding:12px 2px 6px;font-size:14px}.monad .lev>div{display:flex;justify-content:space-between;align-items:center}.monad .lev b{font-weight:600;font-variant-numeric:tabular-nums}.monad .lev input[type=range]{width:100%;margin:8px 0 4px;accent-color:#6e56cf}.monad .lev button{font-size:12px;color:var(--vio);background:none;border:0;padding:4px 0;cursor:pointer}
+.monad .pickt{display:flex;gap:4px}.monad .pickt button{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:8px;border:1px solid transparent;background:none;color:var(--mute);cursor:pointer;font-size:14px}.monad .pickt button.on{border-color:var(--line2);background:var(--card);color:var(--ink)}
+.monad .panel .back2{display:flex;align-items:center;gap:12px;margin-bottom:16px}.monad .panel .back2 b{font-weight:500}.monad .panel .back2 button,.monad .panel .more2{background:none;border:0;padding:4px 0;color:var(--vio);font-size:14px;cursor:pointer}.monad .panel .more2{display:block;margin:10px auto 0}
 .monad .panel .kv .seg{display:inline-flex;flex-wrap:nowrap;width:auto;margin:0;padding:2px}.monad .panel .kv .seg button{font-size:12px;min-height:26px;padding:3px 8px}.monad .panel .kv{align-items:center}
 .monad .mkts button.asset{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}.monad .mkts td small{display:block;font-size:12px;color:var(--mute)}.monad .mkts td .tag{margin-left:8px}.monad .mkts tr.past{opacity:.6}.monad .mkts tr.on>td{background:var(--soft)}
 .monad .mkts tr.more>td{padding:0;text-align:left;white-space:normal}.monad .mkts tr.more:hover>td{background:none}
 .monad .mk-open{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;align-items:start;padding:8px 0}.monad .mk-open .tb td,.monad .mk-open .tb th{padding:8px 14px;background:none}
 @media(max-width:760px){.monad .mk-open{grid-template-columns:minmax(0,1fr)}}
 .monad .panel .elsewhere{text-align:center;font-size:14px;color:var(--mute);padding:20px 0 4px}.monad .panel .elsewhere .go{display:grid;place-items:center;margin-top:16px;text-decoration:none}
+
+/* One look for the whole section: corners of 4, 8 or 12, text of 12, 14, 16 or 20, borders instead of shadows, and greys dark enough to read. */
+.monad{--shadow:none;--mute2:light-dark(#6b6b6b,#9a9aa4)}
+.monad .tag,.monad code{border-radius:4px}.monad .note,.monad .amt,.monad .go,.monad .checks{border-radius:8px}.monad .panel .seg button,.monad .seg button{border-radius:8px}
+.monad .btn,.monad .sbtn,.monad .back,.monad .note,.monad .err,.monad .check,.monad .steps,.monad .thm{font-size:14px}.monad .addr{font-size:12px}.monad .ch-h h2,.monad .dh h1 span.tk{font-size:16px}
+.monad .stats small:empty{display:none}.monad .stats b{margin-bottom:0}.monad .stats b+small:not(:empty){margin-top:2px}
+.monad .ph{align-items:center;min-height:36px;margin-bottom:20px}
+.monad .tb .asset>div>small .tag,.monad .tb .asset>div .tag{margin-left:4px}
+.monad .arrow{color:var(--mute2);display:inline-block;vertical-align:middle}.monad tr.lnk:hover .arrow{color:var(--ink)}.monad tr.lnk:focus-within td{background:var(--bg)}
+.monad .dots{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid transparent;border-radius:8px;background:none;color:var(--mute)}.monad .dots:hover,.monad .dots[aria-expanded=true]{background:var(--soft);color:var(--ink)}
+.more-menu{position:fixed;z-index:1000;transform:translateX(-100%);min-width:140px;padding:4px;background:var(--card);color:var(--ink);border:1px solid var(--line2);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);display:grid}
+.more-menu button{border:0;background:none;text-align:left;padding:8px 12px;min-height:36px;border-radius:4px;font-size:14px}.more-menu button:hover,.more-menu button:focus-visible{background:var(--soft)}
+.monad .sk{display:inline-block;max-width:100%;border-radius:4px;background:var(--chip);vertical-align:middle;flex:none}.monad .sk.round{border-radius:50%}
+.monad .lines{display:grid;gap:6px}
+.monad .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 32px;padding:16px}.monad .facts h3{font-size:14px;margin-bottom:4px}.monad .facts .kv:first-of-type{border-top:0}.monad .facts .wide{grid-column:1/-1}
+.monad .setrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px 24px;padding:16px;border-bottom:1px solid var(--line);align-items:center}.monad .setrow h3{font-size:14px}
+.monad .setrow>div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px}.monad .setrow label{display:grid;gap:4px;font-size:12px;font-weight:500;color:var(--mute);align-content:start}.monad .setrow label:only-child{grid-column:1/-1}.monad .setrow .input{font-size:16px;width:100%}.monad .setrow em{font-style:normal;color:var(--red)}
+.monad .mact.end{padding-top:16px}
+@media(max-width:600px){.monad .facts,.monad .setrow{grid-template-columns:minmax(0,1fr)}.monad .setrow>div{grid-template-columns:96px minmax(0,1fr)}}
+.monad .search{width:min(100%,300px)}
+@media(max-width:600px){
+.monad .search{width:100%}
+.monad .stack tbody tr{border-bottom:1px solid var(--line)}.monad .stack tbody tr:last-child{border-bottom:0}
+.monad .stack tbody tr:not(.more)>td:first-child{padding-inline-start:16px!important;padding-bottom:6px!important;font-weight:500}.monad .stack tbody tr:not(.more)>td:first-child::before{content:none}
+}
+@media(max-width:600px){.monad .mstep>a.btn-ghost{padding-left:0}}

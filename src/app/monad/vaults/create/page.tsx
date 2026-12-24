@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { decodeEventLog, encodeFunctionData, isAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { Kv, nf } from "@/components/spine/kit";
-import { Addr, Net, Steps, TokenIcon, txError, useBackend, useClient, useGate, useMonad, useNow, useRun } from "@/monad/app";
+import { Addr, Steps, TokenIcon, txError, useBackend, useClient, useGate, useMonad, useNow, useRun } from "@/monad/app";
 import { A, ASSETS, DEBT_FEED_HEARTBEAT, factoryAbi, feedStale, MAX_DELAY_DEFAULT, readFeeds, readTokens, span } from "@/monad/core";
 import { addrBad, F, num } from "@/monad/form";
 
@@ -59,7 +59,7 @@ export default function Create() {
   return (
     <section className="page wrap">
       <Link className="back" href="/monad/vaults">← Vaults</Link>
-      <div className="ph"><div><h1>Create vault</h1><p>Creates the vault and its borrowing controller in one transaction.</p></div><Net /></div>
+      <div className="ph"><h1>Create vault</h1></div>
       <div className="split">
         <div className="card">
           <div className="mform">

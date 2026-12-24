@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatEther, isAddressEqual, zeroAddress } from "viem";
 import { useAccount } from "wagmi";
-import { Net, indexer, useClient, useNow, useVault, useVaults, VaultTabs } from "@/monad/app";
+import { indexer, useClient, useNow, useVault, useVaults, VaultTabs } from "@/monad/app";
 import { A, ASSETS, DEBT_FEED_HEARTBEAT, feedStale, LOCKS, readFeeds, span, type Vault } from "@/monad/core";
 
 const Z = BigInt(0);
@@ -50,18 +50,21 @@ function Launch() {
   const next = done.indexOf(false);
   return (
     <section className="page wrap">
-      <div className="ph"><div><h1>Launch a vault</h1><p>Nine steps, checked against Monad as you go.</p></div><Net /></div>
+      <div className="ph"><h1>Launch a vault</h1></div>
       <VaultTabs />
       <div className="card">
-        <div className="mhead"><label className="field grow"><span>Vault</span><select className="input" value={pick.toLowerCase()} onChange={(e) => router.replace(e.target.value ? `/monad/vaults/launch?vault=${e.target.value}` : "/monad/vaults/launch")}><option value="">A new vault</option>{(list.data?.vaults ?? []).map((x) => <option key={x.address} value={x.address.toLowerCase()}>{x.name} ({x.address.slice(0, 6)}…{x.address.slice(-4)})</option>)}{pick && !list.data?.vaults.some((x) => x.address.toLowerCase() === pick.toLowerCase()) && <option value={pick.toLowerCase()}>{v?.name ?? pick}</option>}</select></label><span className="tag v">{done.filter(Boolean).length} of 9 done</span></div>
+        <div className="mhead"><label className="field grow"><span>Vault</span><select className="input" value={pick.toLowerCase()} onChange={(e) => router.replace(e.target.value ? `/monad/vaults/launch?vault=${e.target.value}` : "/monad/vaults/launch")}><option value="">A new vault</option>{(list.data?.vaults ?? []).map((x) => <option key={x.address} value={x.address.toLowerCase()}>{x.name} ({x.address.slice(0, 6)}…{x.address.slice(-4)})</option>)}{pick && !list.data?.vaults.some((x) => x.address.toLowerCase() === pick.toLowerCase()) && <option value={pick.toLowerCase()}>{v?.name ?? pick}</option>}</select></label><span className="mute small">{done.filter(Boolean).length} of 9 done</span></div>
         {q.error && <p className="note note-warn" style={{ margin: 16 }}>This vault could not be read.</p>}
-        {steps.map((s, i) => (
+        {steps.map((s, i) => {
+          // A finished step shrinks to its title, plus anything that still needs attention.
+          const checks = done[i] ? s.checks.filter(([k]) => k !== "ok") : s.checks;
+          return (
           <div key={s.title} className={`mstep ${done[i] ? "done" : i === next ? "next" : ""}`}>
             <span className="n">{done[i] ? "✓" : i + 1}</span>
-            <div><h3>{s.title}</h3><ul>{s.checks.map(([k, t]) => <li key={t} className={k}><i>{k === "ok" ? "✓" : k === "warn" ? "!" : "○"}</i><span>{t}</span></li>)}</ul></div>
-            {s.href ? <a className={`btn ${i === next ? "btn-primary" : ""}`} href={s.href}>{s.go ?? (done[i] ? "Review" : "Open")}</a> : <span />}
+            <div><h3>{s.title}</h3>{checks.length > 0 && <ul>{checks.map(([k, t]) => <li key={t} className={k}><i>{k === "ok" ? "✓" : k === "warn" ? "!" : "○"}</i><span>{t}</span></li>)}</ul>}</div>
+            {s.href ? <a className={`btn ${i === next ? "btn-primary" : done[i] ? "btn-ghost" : ""}`} href={s.href}>{s.go ?? (done[i] ? "Review" : "Open")}</a> : <span />}
           </div>
-        ))}
+        );})}
       </div>
     </section>
   );

@@ -5,11 +5,12 @@ import { encodeFunctionData, erc20Abi, erc4626Abi, formatUnits, isAddress, isAdd
 import { useAccount } from "wagmi";
 import { SearchBox } from "@/components/spine/bits";
 import { Empty, fa, Kv, Meter, nf, pct } from "@/components/spine/kit";
-import { Addr, fetchJson, indexer, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
+import { Addr, Bar, fetchJson, indexer, LoadingRows, More, TokenIcon, useBackend, useClient, useMe, useMonad, useNow } from "./app";
 import { AAVE, aavePoolAbi, abiOf, ASSETS, changeCall, DEBT_FEED_HEARTBEAT, describeCall, feedStale, gateAbi, LOCKS, lockKey, many, minOf, readTokens, PRESETS, selectorOf, span, vaultAbi, type Call, type Collateral, type Market, type MorphoVault, type Offer, type Preset, type Vault, type Which } from "./core";
 import { Borrowers, FeedCard, RewardTokens, Roles, Suppliers } from "./extra";
 import { History } from "./history";
 import { DepthChart } from "./depth";
+import { Allocation } from "./pie";
 import { addrBad, amount, bps, F, num, utc } from "./form";
 
 const Z = BigInt(0);
@@ -18,28 +19,25 @@ const cap = (x: bigint, v: Vault) => (x >= maxUint256 / BigInt(2) ? "No limit" :
 
 export function Overview({ v }: { v: Vault }) {
   const now = useNow();
-  const share = (x: bigint) => (v.totalAssets > Z ? Number(x) / Number(v.totalAssets) : 0);
   return (
     <div className="mgap">
-    <RewardTokens v={v} />
-    <div className="card"><History v={v} borrowed /></div>
-    <div className="cgrid" style={{ marginTop: 0 }}>
-      <Roles v={v} />
-      <div className="card posc"><div className="ph2"><h2>Settings</h2></div>
-        <Kv k="Deposit cap" v={cap(v.depositCap, v)} /><Kv k="Can still be deposited" v={cap(v.maxDeposit, v)} /><Kv k="Performance fee" v={`${v.perfFee.bps / 100}%`} /><Kv k="Management fee" v={`${v.mgtFee.bps / 100}%`} />
-        <Kv k="Soft liquidation delay" v={v.softLiqDelay ? span(v.softLiqDelay) : "Not set"} /><Kv k="Longest delay allowed" v={span(v.maxDelay)} />{v.badDebt > Z && <Kv k="Bad debt" v={<span className="red">{fa(v.badDebt, v.asset.decimals, v.asset.symbol)}</span>} />}
+      <div className="card"><History v={v} borrowed /></div>
+      <div className="card"><div className="mhead"><h2>Allocation</h2></div><Allocation v={v} /></div>
+      <Borrowers vaults={[v]} />
+      <Suppliers v={v} />
+      <RewardTokens v={v} />
+      <div className="card"><div className="mhead"><h2>Details</h2></div>
+        <div className="facts">
+          <Roles v={v} />
+          <div><h3>Settings</h3>
+            <Kv k="Deposit cap" v={cap(v.depositCap, v)} /><Kv k="Performance fee" v={`${v.perfFee.bps / 100}%`} /><Kv k="Management fee" v={`${v.mgtFee.bps / 100}%`} />
+            <Kv k="Soft liquidation delay" v={v.softLiqDelay ? span(v.softLiqDelay) : "Not set"} /><Kv k="Longest delay allowed" v={span(v.maxDelay)} />{v.badDebt > Z && <Kv k="Bad debt" v={<span className="red">{fa(v.badDebt, v.asset.decimals, v.asset.symbol)}</span>} />}
+          </div>
+          <div className="wide"><h3>Price feeds</h3>
+            {[{ s: v.asset.symbol, f: v.debtFeed }, ...v.collaterals.map((c) => ({ s: c.token.symbol, f: c.feed }))].map(({ s, f }) => <Kv key={s} k={s} v={<>{f.price ? `$${nf(f.price, 4)}` : "—"} <span className={feedStale(f, now) ? "red" : "mute"}>{f.updatedAt ? `${span(Math.max(1, now - f.updatedAt))} old, limit ${span(f.heartbeat)}` : "no price"}</span></>} />)}
+          </div>
+        </div>
       </div>
-      <div className="card posc"><div className="ph2"><h2>Price feeds</h2></div>
-        {[{ s: v.asset.symbol, f: v.debtFeed }, ...v.collaterals.map((c) => ({ s: c.token.symbol, f: c.feed }))].map(({ s, f }) => <Kv key={s} k={s} v={<>{f.price ? `$${nf(f.price, 4)}` : "—"} <span className={feedStale(f, now) ? "red" : "mute"}>{f.updatedAt ? `${span(Math.max(1, now - f.updatedAt))} old, limit ${span(f.heartbeat)}` : "no price"}</span></>} />)}
-      </div>
-      <div className="card posc"><div className="ph2"><h2>Allocation</h2></div>
-        <Kv k="Fixed-rate loans" v={<><Meter f={share(v.totalDebt)} />{pct(share(v.totalDebt), 1)}</>} />
-        {v.subVaults.map((s) => <Kv key={s.address} k={s.name} v={<><Meter f={share(s.assets)} />{pct(share(s.assets), 1)}</>} />)}
-        {!v.subVaults.length && <Kv k="Idle destinations" v="None" />}
-      </div>
-    </div>
-    <Suppliers v={v} />
-    <Borrowers vaults={[v]} />
     </div>
   );
 }
@@ -222,9 +220,9 @@ function LoanCheck({ v }: { v: Vault }) {
   const debt = num(f.debt) * dp, coll = num(f.coll) * price, drop = num(f.drop) / 100;
   const ltv = debt / coll, then = debt / (coll * (1 - drop));
   const state = (x: number) => (x * 10000 > c.lltv ? ["Can be liquidated in full", "r"] : x * 10000 > c.softLltv ? ["Soft liquidation stage", "a"] : x * 10000 > c.ltv ? ["Safe, but cannot borrow more", "a"] : ["Healthy", "g"]);
-  const row = (l: string, x: number) => <Kv k={l} v={Number.isFinite(x) ? <>{pct(x, 1)} <span className={`tag ${state(x)[1]}`}>{state(x)[0]}</span></> : "—"} />;
+  const row = (l: string, x: number) => <Kv k={l} v={Number.isFinite(x) ? <>{pct(x, 1)} <span className={state(x)[1] === "g" ? "mute" : `tag ${state(x)[1]}`}>{state(x)[0]}</span></> : "—"} />;
   return (
-    <div className="card posc"><div className="mhead"><div><h2>Loan check</h2><p>Test your LTV levels against a price move. Nothing is sent.</p></div></div>
+    <div className="card posc"><div className="mhead"><h2>Test a price drop</h2></div>
       <div className="mform"><label><span>Collateral</span><select className="input" value={f.i} onChange={(e) => setF({ ...f, i: Number(e.target.value) })}>{v.collaterals.map((x, i) => <option key={x.token.address} value={i}>{x.token.symbol}</option>)}</select></label><F label="Amount deposited" unit={c.token.symbol} value={f.coll} onChange={(x) => setF({ ...f, coll: x })} /><F label="Amount borrowed" unit={v.asset.symbol} value={f.debt} onChange={(x) => setF({ ...f, debt: x })} /><F label="Collateral price falls by" unit="%" value={f.drop} onChange={(x) => setF({ ...f, drop: x })} /></div>
       {row("LTV now", ltv)}{row("LTV after the fall", then)}<Kv k="Fall that reaches the liquidation LTV" v={Number.isFinite(ltv) && ltv * 10000 < c.lltv ? pct(1 - ltv / (c.lltv / 10000), 1) : "Already there"} />
     </div>
@@ -304,43 +302,55 @@ export function Routing({ v }: { v: Vault }) {
   };
   return (
     <div className="mgap"><div className="card">
-      <div className="mhead"><div><h2>Where idle {v.asset.symbol} earns</h2><p>Weights are whole numbers that add up to 100.</p></div><span className={`tag ${total === 100 ? "g" : "a"}`}>Total {total}</span></div>
-      {rows.length ? <div className="fit"><table className="tb stack la"><thead><tr><th>Destination</th><th>APY</th><th>Holds</th><th>Can pay out now</th><th>Weight</th><th></th></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.address}><td><span className="asset">{dests.filter((m) => m.address.toLowerCase() === r.address.toLowerCase()).map((m) => <TokenIcon key={m.address} t={m.from} z={24} />)}<span>{r.name}<br /><Addr a={r.address} /></span></span>{!r.now && <span className="tag v">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="APY">{rate(r.address)}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{canPay(r) !== undefined ? fa(canPay(r)!, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <><button className="sbtn" onClick={() => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`))}>Turn {r.now.active ? "off" : "on"}</button> <button className="sbtn r" onClick={() => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`))}>Remove</button></> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
+      <div className="mhead"><h2>Destinations</h2>{rows.length > 0 && <span className={`small ${total === 100 ? "mute" : "amber"}`}>Weights: {total} of 100</span>}</div>
+      {rows.length ? <div className="fit"><table className="tb stack la"><thead><tr><th>Destination</th><th title="With rewards. Morpho rates are 7-day averages, Aave's is the rate now.">APY</th><th>Holds</th><th>Can pay out now</th><th>Weight</th><th></th></tr></thead><tbody>
+        {rows.map((r) => <tr key={r.address}><td><span className="asset">{dests.filter((m) => m.address.toLowerCase() === r.address.toLowerCase()).map((m) => <TokenIcon key={m.address} t={m.from} z={24} />)}<span>{r.name}<br /><Addr a={r.address} /></span></span>{!r.now && <span className="tag">New</span>}{r.now && !r.now.active && <span className="tag">Off</span>}</td><td data-l="APY">{rate(r.address)}</td><td data-l="Holds">{r.now ? fa(r.now.assets, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Can pay out">{canPay(r) !== undefined ? fa(canPay(r)!, v.asset.decimals, v.asset.symbol) : "—"}</td><td data-l="Weight"><input aria-label={`Weight for ${r.name}`} inputMode="numeric" value={val(r)} onChange={(e) => setW({ ...w, [r.address]: e.target.value })} /></td><td>{r.now ? <More label={`More for ${r.name}`} items={[{ text: `Turn ${r.now.active ? "off" : "on"}`, go: () => add(changeCall(v, "vault", "setSubVaultStatus", [r.address, !r.now!.active], `Turn ${r.name} ${r.now!.active ? "off" : "on"}`)) }, { text: "Remove", red: true, go: () => add(changeCall(v, "vault", "removeSubVault", [r.address], `Remove ${r.name}`)) }]} /> : <button className="sbtn" onClick={() => setExtra(extra.filter((e) => e.address !== r.address))}>Remove</button>}</td></tr>)}
       </tbody></table></div> : <Empty><b>No destinations yet.</b>Idle {v.asset.symbol} stays in the vault and earns nothing.</Empty>}
       <div className="mact" style={{ paddingTop: 14 }}><button className="btn btn-primary" disabled={!changed.length || !valid} onClick={save}>Add to changes</button>{changed.length > 0 && !valid && <span className="err">{total !== 100 ? `Weights add up to ${total}, not 100` : "Every weight must be a whole number above 0"}</span>}</div>
     </div>
       <div className="card">
-        <div className="mhead"><div><h2>Add a destination</h2><p>{v.asset.symbol} vaults listed by Morpho on Monad{aave.data?.length ? ", and Aave's lending pool" : ""}.</p></div></div>
+        <div className="mhead"><h2>Add a destination</h2></div>
         <div className="tbar"><SearchBox value={find} onChange={setFind} placeholder="Search name or address" label="Search destinations" /></div>
-        {offered.length ? <div className="fit"><table className="tb stack la"><thead><tr><th>Vault</th><th>APY</th><th>Deposits</th><th>Can be withdrawn now</th><th></th></tr></thead><tbody>
-          {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={m.from} z={24} /><span>{m.name}<br /><Addr a={m.address} /></span></span></td><td data-l="APY">{rate(m.address)}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a">{m.closed}</span> : <button className="sbtn p" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
-        </tbody></table></div> : <Empty><b>{waiting ? "Loading destinations…" : failed ? `${failed} did not answer. Reload to try again.` : find ? "No match." : `No more ${v.asset.symbol} destinations on Monad.`}</b></Empty>}
+        {offered.length ? <div className="fit"><table className="tb stack la"><thead><tr><th>Vault</th><th title="With rewards. Morpho rates are 7-day averages, Aave's is the rate now.">APY</th><th>Deposits</th><th>Can be withdrawn now</th><th></th></tr></thead><tbody>
+          {offered.map((m) => <tr key={m.address}><td><span className="asset"><TokenIcon t={m.from} z={24} /><span>{m.name}<br /><Addr a={m.address} /></span></span></td><td data-l="APY">{rate(m.address)}</td><td data-l="Deposits">{fa(BigInt(m.total), v.asset.decimals, v.asset.symbol)}</td><td data-l="Can be withdrawn now">{fa(BigInt(m.withdrawable), v.asset.decimals, v.asset.symbol)}</td><td>{m.closed ? <span className="tag a">{m.closed}</span> : <button className="sbtn" onClick={() => setExtra((x) => [...x, { address: m.address, name: m.name }])}>Add</button>}</td></tr>)}
+        </tbody></table></div> : waiting ? <table className="tb stack la"><tbody><LoadingRows cols={5} rows={3} icon={24} two /></tbody></table> : <Empty><b>{failed ? `${failed} did not answer. Reload to try again.` : find ? "No match." : `No more ${v.asset.symbol} destinations on Monad.`}</b></Empty>}
         {failed && offered.length > 0 && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>{failed} did not answer, so its destinations are missing. Reload to try again.</p>}
-        <p className="note" style={{ margin: "12px 16px 14px" }}>Adding a destination takes all routed {v.asset.symbol} out and puts it back in, so it fails if a current destination cannot pay out in full. APY includes rewards. Morpho rates are 7-day averages, Aave’s is the rate now. Reward tokens such as WMON go to the vault, and the owner has to pass them on to lenders.</p>
+        <p className="note" style={{ margin: "12px 16px 14px" }}>Adding one moves all routed {v.asset.symbol} out and back in. It fails if a current destination cannot pay out in full.</p>
       </div></div>
   );
 }
 
 // ---- fees, caps, pause, ownership ----
-function One({ v, title, now, fields, make }: { v: Vault; title: string; now: string; fields: { k: string; label: string; unit?: string; init: string; check: (s: string) => boolean }[]; make: (f: Record<string, string>) => Call }) {
+type Field = { label: string; unit?: string; init: string; hint?: string; check: (s: string) => boolean };
+type Setting = { title: string; fields: Field[]; make: (f: string[]) => Call };
+/** Every fee and limit in one list with one button. Only the rows that changed are sent. */
+function Limits({ v }: { v: Vault }) {
   const add = useAdd();
-  const [f, setF] = useState<Record<string, string>>(Object.fromEntries(fields.map((x) => [x.k, x.init])));
-  return <div className="card"><div className="mhead"><h2>{title}</h2><span className="mute small">Now: {now}</span></div><div className="mform">{fields.map((x) => <F key={x.k} label={x.label} unit={x.unit} value={f[x.k]} onChange={(s) => setF({ ...f, [x.k]: s })} bad={Boolean(f[x.k]) && !x.check(f[x.k]) && "Not valid"} />)}</div><div className="mact"><button className="btn btn-primary" disabled={!fields.every((x) => x.check(f[x.k]))} onClick={() => add(make(f))}>Add to changes</button></div><span hidden>{v.address}</span></div>;
+  const [f, setF] = useState<Record<string, string>>({});
+  const d = v.asset.decimals, s = v.asset.symbol;
+  const isA = (x: string) => isAddress(x.trim()) && x.trim() !== zeroAddress, isB = (x: string) => bps(x) !== undefined;
+  const fee = (title: string, which: Which, fn: string, now: { bps: number; to: Address }): Setting => ({ title, fields: [{ label: "Fee", unit: "%", init: String(now.bps / 100), check: isB }, { label: "Paid to", init: now.to === zeroAddress ? v.owner : now.to, check: isA }], make: ([p, a]) => changeCall(v, which, fn, [{ feeBps: bps(p), vault: a.trim() }], `${title} ${p}%`) });
+  const rows: Setting[] = [
+    fee("Performance fee", "vault", "setPerfFee", v.perfFee), fee("Management fee", "vault", "setMgtFee", v.mgtFee), fee("Controller management fee", "controller", "setMgtFee", v.ctrlMgtFee),
+    { title: "Early exit fees", fields: [{ label: "Paid to", init: v.earlyExitTo === zeroAddress ? "" : v.earlyExitTo, hint: "Not set", check: isA }], make: ([a]) => changeCall(v, "controller", "setEarlyExitFeeVault", [a.trim()], "Early exit fee receiver") },
+    { title: "Deposit cap", fields: [{ label: "Most the vault accepts", unit: s, init: v.depositCap < maxUint256 / BigInt(2) ? formatUnits(v.depositCap, d) : "", hint: "No limit", check: (x) => amount(x, d) !== undefined }], make: ([n]) => changeCall(v, "vault", "setDepositCap", [amount(n, d)], `Deposit cap ${n} ${s}`) },
+    { title: "Soft liquidation delay", fields: [{ label: "Delay", unit: "minutes", init: v.softLiqDelay ? String(v.softLiqDelay / 60) : "", hint: "Not set", check: (x) => num(x) > 0 }], make: ([m]) => changeCall(v, "controller", "setSoftLiqDelay", [BigInt(Math.round(num(m) * 60))], `Soft liquidation delay ${m} minutes`) },
+  ];
+  const id = (r: Setting, i: number) => `${r.title}:${i}`, val = (r: Setting, i: number) => f[id(r, i)] ?? r.fields[i].init;
+  const changed = rows.filter((r) => r.fields.some((x, i) => val(r, i).trim() !== x.init)), ok = changed.every((r) => r.fields.every((x, i) => x.check(val(r, i))));
+  return (
+    <div className="card"><div className="mhead"><h2>Fees and limits</h2></div>
+      {rows.map((r) => <div className="setrow" role="group" aria-label={r.title} key={r.title}><h3>{r.title}</h3><div>{r.fields.map((x, i) => <F key={x.label} label={x.label} unit={x.unit} value={val(r, i)} placeholder={x.hint} onChange={(y) => setF({ ...f, [id(r, i)]: y })} bad={changed.includes(r) && !x.check(val(r, i)) && "Not valid"} />)}</div></div>)}
+      <div className="mact end"><button className="btn btn-primary" disabled={!changed.length || !ok} onClick={() => { add(changed.map((r) => r.make(r.fields.map((_, i) => val(r, i))))); setF({}); }}>Add to changes</button></div>
+    </div>
+  );
 }
 export function Settings({ v }: { v: Vault }) {
   const add = useAdd();
-  const d = v.asset.decimals, s = v.asset.symbol;
-  const isA = (x: string) => isAddress(x.trim()) && x.trim() !== zeroAddress, isB = (x: string) => bps(x) !== undefined, isN = (x: string) => amount(x, d) !== undefined;
-  const to = (x: Address) => (x === zeroAddress ? v.owner : x);
-  const fee = (title: string, which: Which, fn: string, now: { bps: number; to: Address }) => <One v={v} title={title} now={`${now.bps / 100}%`} fields={[{ k: "p", label: "Fee", unit: "%", init: String(now.bps / 100), check: isB }, { k: "a", label: "Paid to", init: to(now.to), check: isA }]} make={(f) => changeCall(v, which, fn, [{ feeBps: bps(f.p), vault: f.a.trim() }], `${title} ${f.p}%`)} />;
-  const pause = (which: Which, on: boolean, name: string, what: string) => <div className="pend"><span>{name} {on ? <span className="tag r">Paused</span> : <span className="tag g">Running</span>}<br /><small className="mute">{what}</small></span><button className={`sbtn ${on ? "" : "r"}`} onClick={() => add({ to: which === "vault" ? v.address : v.controller, data: encodeFunctionData({ abi: abiOf(which), functionName: on ? "unpause" : "pause" }), label: `${on ? "Unpause" : "Pause"} the ${name.toLowerCase()}`, which })}>{on ? "Unpause" : "Pause"}</button></div>;
+  const pause = (which: Which, on: boolean, name: string, what: string) => <div className="pend"><span>{name} {on && <span className="tag r">Paused</span>}<br /><small className="mute">{what}</small></span><button className={`sbtn ${on ? "" : "r"}`} onClick={() => add({ to: which === "vault" ? v.address : v.controller, data: encodeFunctionData({ abi: abiOf(which), functionName: on ? "unpause" : "pause" }), label: `${on ? "Unpause" : "Pause"} the ${name.toLowerCase()}`, which })}>{on ? "Unpause" : "Pause"}</button></div>;
   return (
-    <div className="cgrid" style={{ marginTop: 0 }}>
-      {fee("Performance fee", "vault", "setPerfFee", v.perfFee)}{fee("Management fee", "vault", "setMgtFee", v.mgtFee)}{fee("Controller management fee", "controller", "setMgtFee", v.ctrlMgtFee)}
-      <One v={v} title="Early exit fees" now={v.earlyExitTo === zeroAddress ? "Not set" : "Set"} fields={[{ k: "a", label: "Paid to", init: to(v.earlyExitTo), check: isA }]} make={(f) => changeCall(v, "controller", "setEarlyExitFeeVault", [f.a.trim()], "Early exit fee receiver")} />
-      <One v={v} title="Deposit cap" now={cap(v.depositCap, v)} fields={[{ k: "n", label: "Most the vault accepts", unit: s, init: v.depositCap < maxUint256 / BigInt(2) ? formatUnits(v.depositCap, d) : "", check: isN }]} make={(f) => changeCall(v, "vault", "setDepositCap", [amount(f.n, d)], `Deposit cap ${f.n} ${s}`)} />
-      <One v={v} title="Soft liquidation delay" now={v.softLiqDelay ? span(v.softLiqDelay) : "Not set"} fields={[{ k: "m", label: "Delay", unit: "minutes", init: String(v.softLiqDelay / 60 || 60), check: (x) => num(x) > 0 }]} make={(f) => changeCall(v, "controller", "setSoftLiqDelay", [BigInt(Math.round(num(f.m) * 60))], `Soft liquidation delay ${f.m} minutes`)} />
+    <div className="mgap">
+      <Limits v={v} />
       <FeedCard v={v} />
       <div className="card"><div className="mhead"><h2>Pause</h2></div>{pause("vault", v.paused, "Vault", "Stops deposits and withdrawals")}{pause("controller", v.controllerPaused, "Controller", "Stops borrowing, repaying and liquidations")}</div>
       <Owner v={v} />
@@ -406,9 +416,9 @@ export function Timelocks({ v }: { v: Vault }) {
         <div className="mhead"><h2>Pending changes</h2>{ready.length > 1 && <button className="btn" onClick={() => add(ready.map((x) => exec(x, true)))}>Execute all {ready.length} ready</button>}</div>
         {p.data?.items.map((x) => {
           const d = describeCall(x.which, x.data, v), to = x.which === "vault" ? v.address : v.controller, ready = now >= x.at, gone = x.ends > 0 && now > x.ends, own = Boolean(address && isAddressEqual(address, x.by));
-          return <div className="pend" key={x.which + x.data + x.by}><span><b style={{ fontWeight: 500 }}>{d.title}</b> <span className="mute">{d.detail}</span><br /><small className="mute">Submitted by <Addr a={x.by} />{gone ? "Expired" : ready ? (x.ends ? `Execute within ${span(x.ends - now)}` : "Ready") : `Ready in ${span(x.at - now)}`}</small></span><span className="tl-buttons" style={{ margin: 0 }}><span className={`tag ${gone ? "r" : ready ? "g" : "a"}`}>{gone ? "Expired" : ready ? "Ready" : "Waiting"}</span><button className="sbtn p" disabled={!ready || gone} title={own ? "" : "Must be sent by the address that submitted it"} onClick={() => add(exec(x, own))}>Execute</button><button className="sbtn r" disabled={!own && !admin} onClick={() => add({ to, data: own ? encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data] }) : encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data, x.by] }), label: `Revoke: ${d.title}`, which: x.which })}>Revoke</button></span></div>;
+          return <div className="pend" key={x.which + x.data + x.by}><span><b style={{ fontWeight: 500 }}>{d.title}</b> <span className="mute">{d.detail}</span><br /><small className="mute">Submitted by <Addr a={x.by} />{gone ? <span className="tag r">Expired</span> : ready ? (x.ends ? `Execute within ${span(x.ends - now)}` : "Ready") : `Ready in ${span(x.at - now)}`}</small></span><span className="tl-buttons" style={{ margin: 0 }}><button className="sbtn p" disabled={!ready || gone} title={own ? "" : "Must be sent by the address that submitted it"} onClick={() => add(exec(x, own))}>Execute</button><button className="sbtn r" disabled={!own && !admin} onClick={() => add({ to, data: own ? encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data] }) : encodeFunctionData({ abi: vaultAbi, functionName: "revoke", args: [x.data, x.by] }), label: `Revoke: ${d.title}`, which: x.which })}>Revoke</button></span></div>;
         })}
-        {!p.data?.items.length && <Empty><b>{p.isPending ? "Loading…" : "Nothing is waiting."}</b></Empty>}
+        {!p.data?.items.length && (p.isPending ? <div className="pend"><span className="lines"><Bar w={180} /><Bar w={240} h={12} /></span></div> : <Empty><b>Nothing is waiting.</b></Empty>)}
         {p.data && !p.data.indexed && <p className="note note-warn" style={{ margin: "0 16px 14px" }}>Spine&apos;s indexer did not answer. Only changes submitted from this browser are shown.</p>}
       </div>
       <div className="card">

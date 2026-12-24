@@ -3,7 +3,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { encodeFunctionData, erc20Abi, formatUnits, parseUnits } from "viem";
 import { Empty, fa, Kv, Meter, nf, pct, Seg, Stats } from "@/components/spine/kit";
-import { Addr, Loading, Net, Steps, TokenIcon, Unverified, useGate, useMe, useNow, useRun, useVault, type Run } from "@/monad/app";
+import { Addr, Loading, Steps, TokenIcon, Unverified, useGate, useMe, useNow, useRun, useVault, type Run } from "@/monad/app";
 import { Exit, Multiply, usePt, usePts } from "@/monad/multiply";
 import { DepthChart, Terms } from "@/monad/depth";
 import { controllerAbi, feedStale, health, minOf, owedAtMaturity, presentValue, roomFor, span, splitBorrow, type Market, type Position, type Vault } from "@/monad/core";
@@ -18,7 +18,7 @@ export default function MarketPage({ params }: { params: Promise<{ vault: string
   const now = useNow();
   const [want, setWant] = useState(0);
   const v = q.data;
-  if (!v) return <Loading q={q} what="market" />;
+  if (!v) return <Loading q={q} what="market" side />;
   const m = v.markets.find((x) => x.key === market.toLowerCase());
   if (!m) return <section className="page wrap"><Link className="back" href="/monad/borrow">← Borrow markets</Link><div className="card"><Empty><b>This market is not in the vault.</b></Empty></div></section>;
   const d = v.asset.decimals, s = v.asset.symbol, c = m.collateral;
@@ -28,14 +28,14 @@ export default function MarketPage({ params }: { params: Promise<{ vault: string
   return (
     <section className="page wrap">
       <Link className="back" href="/monad/borrow">← Borrow markets</Link>
-      <div className="dh"><div className="l"><span className="ics"><TokenIcon t={v.asset} z={44} /><TokenIcon t={c.token} z={32} /></span><div><h1>Borrow {s} <span className="tk">with {c.token.symbol}</span></h1><div className="meta">{v.name} <Unverified v={v} /> · <Addr a={v.address} /></div></div></div><Net /></div>
+      <div className="dh"><div className="l"><span className="ics"><TokenIcon t={v.asset} z={44} /><TokenIcon t={c.token} z={32} /></span><div><h1>Borrow {s} <span className="tk">with {c.token.symbol}</span></h1><div className="meta">{v.name} <Unverified v={v} /> · <Addr a={v.address} /></div></div></div></div>
       {stale && <p className="note note-warn">A price feed is out of date, so borrowing is likely to fail until it updates.</p>}
       <Terms v={v} m={m} now={now} />
       <div className="split">
         <div className="mgap">
           <div className="card">
-            <Stats items={[["Lowest rate", first ? `${first.rate / 100}%` : "Full", "Fixed until maturity", "v"], ["Available", fa(free, d, s), "At all rates"], ["Maturity", m.maturity > now ? `in ${span(m.maturity - now)}` : "Ended", date(m.maturity)], ["Max LTV", `${c.ltv / 100}%`, `Liquidation at ${c.lltv / 100}%`]]} />
-            <div className="mhead"><div><h2>Creditbooks</h2><p>How much you can borrow at or below each rate. Cheapest fills first.</p></div></div>
+            <Stats items={[["Lowest rate", first ? `${first.rate / 100}%` : "Full", undefined, "v"], ["Available", fa(free, d, s)], ["Maturity", m.maturity > now ? `in ${span(m.maturity - now)}` : "Ended", date(m.maturity)], ["Max LTV", `${c.ltv / 100}%`]]} />
+            <div className="mhead"><h2>Creditbooks</h2></div>
             <DepthChart v={v} m={m} now={now} want={want} />
             <div className="scroll"><table className="tb stack la"><thead><tr><th>Fixed rate</th><th>Can borrow now</th><th>Limit at maturity</th><th>Used</th></tr></thead><tbody>
               {m.offers.filter((o) => o.limit > Z || o.borrowed > Z).map((o) => <tr key={o.rate}><td className="green">{o.rate / 100}%</td><td data-l="Can borrow now">{fa(roomFor(o, now), d, s)}</td><td data-l="Limit">{fa(o.limit, d, s)}</td><td data-l="Used"><Meter f={o.limit > Z ? Number(o.borrowed) / Number(o.limit) : 0} />{o.limit > Z ? pct(Number(o.borrowed) / Number(o.limit), 0) : "Closed"}</td></tr>)}

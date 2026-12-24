@@ -147,6 +147,14 @@ export function History({ v, borrowed }: { v: Vault; borrowed?: boolean }) {
 }
 
 const nice = (x: number) => { const p = 10 ** Math.floor(Math.log10(x || 1)), n = x / p; return ([1, 1.5, 2, 3, 4, 5, 6, 8].find((k) => n <= k) ?? 10) * p; };
+/** Midnights to label, evenly spaced, so no date is written twice. */
+function days(from: number, to: number, most: number) {
+  const all: number[] = [], d = new Date(from * 1000);
+  d.setHours(24, 0, 0, 0);
+  for (; d.getTime() / 1000 <= to; d.setDate(d.getDate() + 1)) all.push(d.getTime() / 1000);
+  const every = Math.max(1, Math.ceil(all.length / most));
+  return all.filter((_, i) => i % every === 0);
+}
 const when = (t: number, long: boolean) => new Date(t * 1000).toLocaleString("en-US", long ? { month: "short", day: "numeric" } : { hour: "numeric", minute: "2-digit" });
 
 function Chart({ points, view, symbol, empty, wait }: { points: Point[]; view: View; symbol: string; empty: string; wait: boolean }) {
@@ -160,7 +168,7 @@ function Chart({ points, view, symbol, empty, wait }: { points: Point[]; view: V
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const pts = wait ? [] : points.filter((p) => view !== "apy" || p.apy);
+  const pts = wait ? [] : points.filter((p) => view !== "apy" || (p.apy && p.deposits > 0));
   if (pts.length < 2 || !w) return <div ref={ref} className="hist"><div className="none">{empty}</div></div>;
   const val = (p: Point) => (view === "apy" ? p.apy!.total : view === "price" ? p.price : view === "deposits" ? p.deposits : p.borrowed);
   const ys = pts.map(val), top = Math.max(...ys), low = Math.min(...ys), gap = Math.max(top - low, 0.00001) * 0.15;
@@ -172,7 +180,7 @@ function Chart({ points, view, symbol, empty, wait }: { points: Point[]; view: V
   const path = (f: (p: Point) => number) => pts.map((p, i) => (i && (jump || (view === "apy" && !pts[i - 1].deposits)) ? `H${x(p.t).toFixed(1)}V${y(f(p)).toFixed(1)}` : `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(f(p)).toFixed(1)}`)).join("");
   const label = (n: number) => (view === "apy" ? `${nf(n, 1)}%` : view === "price" ? nf(n, 6) : fmt(n));
   const line = path(val), base = `L${R} ${B}L${L} ${B}Z`, net = path((p) => p.apy?.net ?? 0), long = t1 - t0 > 2 * DAY;
-  const n = Math.max(1, Math.min(6, Math.floor(R / 90))), act = on === undefined ? undefined : pts[Math.min(on, pts.length - 1)];
+  const n = Math.max(1, Math.min(6, Math.floor(R / 90))), marks = long ? days(t0, t1, n) : Array.from({ length: n + 1 }, (_, i) => t0 + ((t1 - t0) * i) / n), act = on === undefined ? undefined : pts[Math.min(on, pts.length - 1)];
   const pick = (clientX: number) => { const px = clientX - ref.current!.getBoundingClientRect().left - 16; setOn(pts.reduce((b, p, i) => (Math.abs(x(p.t) - px) < Math.abs(x(pts[b].t) - px) ? i : b), 0)); };
   const token = pts[pts.length - 1].apy?.tokens ?? "WMON", wide = view === "apy" ? 230 : 180;
   const last = pts[pts.length - 1];
@@ -184,7 +192,7 @@ function Chart({ points, view, symbol, empty, wait }: { points: Point[]; view: V
         onKeyDown={(e) => { const k = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (k) { e.preventDefault(); setOn(Math.max(0, Math.min(pts.length - 1, (on ?? pts.length - 1) + k))); } }}>
         <rect width={w} height={h} fill="transparent" />
         {[0, 1, 2, 3].map((i) => { const g = lo + ((hi - lo) * i) / 3; return <g key={i}><line x1={L} x2={R} y1={y(g)} y2={y(g)} stroke="var(--line)" /><text x={w} y={y(g) + 4} textAnchor="end">{label(g)}</text></g>; })}
-        {Array.from({ length: n + 1 }, (_, i) => { const t = t0 + ((t1 - t0) * i) / n; return <text key={i} x={x(t)} y={h - 4} textAnchor={i === 0 ? "start" : i === n ? "end" : "middle"}>{when(t, long)}</text>; })}
+        {marks.map((t) => { const at = x(t); return <text key={t} x={at} y={h - 4} textAnchor={at < 24 ? "start" : at > R - 24 ? "end" : "middle"}>{when(t, long)}</text>; })}
         {view === "apy" ? <>
           <path d={`${line}${base}`} fill="#0d9488" opacity=".22" /><path d={`${net}${base}`} fill="var(--card)" /><path d={`${net}${base}`} fill="#6e56cf" opacity=".18" />
           <path d={net} fill="none" stroke="#6e56cf" strokeWidth="2" strokeLinejoin="round" /><path d={line} fill="none" stroke="#0d9488" strokeWidth="2" strokeLinejoin="round" />

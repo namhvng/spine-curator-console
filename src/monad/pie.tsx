@@ -34,7 +34,7 @@ export function Allocation({ v }: { v: Vault }) {
         <text x="80" y="78" textAnchor="middle" className="big">{act ? `${nf(act.f * 100, 1)}%` : fa(all, d, "").trim()}</text>
         <text x="80" y="95" textAnchor="middle">{act ? fa(act.n, d, s) : s}</text>
       </svg>
-      <table className="tb"><thead><tr><th>Allocation</th><th>Amount</th><th>Share</th></tr></thead><tbody>
+      <table className="tb"><thead><tr><th>Held in</th><th>Amount</th><th>Share</th></tr></thead><tbody>
         {rows.map((r) => <tr key={r.id} className={on === r.id ? "on" : ""} onMouseEnter={() => setOn(r.id)} onMouseLeave={() => setOn(undefined)}>
           <td><span className="who"><i style={{ background: r.c }} />{r.logo && <TokenIcon t={{ symbol: r.name, icon: r.logo }} z={24} tip={false} />}<span>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.name}</a> : r.name}{r.note && <small>{r.note}</small>}</span></span></td><td>{Number(r.n) / 10 ** d >= 0.005 ? fa(r.n, d, s) : `0 ${s}`}</td><td>{nf(r.f * 100, 1)}%</td></tr>)}
       </tbody></table>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { encodeFunctionData, erc20Abi, formatUnits, isAddress, isAddressEqual, zeroAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { Empty, fa, Kv, nf, pct, tok, usd } from "@/components/spine/kit";
-import { Addr, fetchJson, indexer, Steps, TokenIcon, txError, useBackend, useClient, useGate, useMonad, useNow, useRun } from "./app";
+import { Addr, fetchJson, indexer, LoadingRows, Steps, TokenIcon, txError, useBackend, useClient, useGate, useMonad, useNow, useRun } from "./app";
 import { A, changeCall, controllerAbi, EXPLORER, health, managerAbi, many, MERKL, merklAbi, readAccount, readFeeds, readSafes, readTokens, span, vaultAbi, type Account, type Collateral, type Owed, type Position, type Token, type Vault } from "./core";
 import { addrBad, amount, F, num } from "./form";
 
@@ -26,15 +26,14 @@ export function Roles({ v }: { v: Vault }) {
   });
   const made = useQuery({ queryKey: ["created", v.address], staleTime: Infinity, queryFn: () => indexer<{ spineVaultCreateds: { blockTimestamp: string; transactionHash: string }[] }>("created", v.address) });
   const born = made.data?.spineVaultCreateds?.[0];
-  const badge = (a: Address, contract?: boolean) => { const s = q.data?.safes[a.toLowerCase()]; return s ? <span className="tag g">Safe, {s}</span> : contract ? <span className="tag g">Contract</span> : q.data ? <span className="tag a">Single key</span> : null; };
+  const badge = (a: Address, contract?: boolean) => { const s = q.data?.safes[a.toLowerCase()]; return s ? <span className="mute">Safe, {s}</span> : contract ? <span className="mute">Contract</span> : q.data ? <span className="tag a">Single key</span> : null; };
   return (
-    <div className="card posc"><div className="ph2"><h2>Roles</h2></div>
+    <div><h3>Roles</h3>
       <Kv k="Owner" v={<><Addr a={v.owner} /> {badge(v.owner, v.ownerIsContract)}</>} />
       <Kv k="Controller owner" v={isAddressEqual(v.owner, v.controllerOwner) ? "Same" : <><Addr a={v.controllerOwner} /> <span className="tag a">Different</span></>} />
-      <Kv k="Spine manager" v={q.data?.head ? <><Addr a={q.data.head} /> {badge(q.data.head)}</> : q.isPending ? "…" : "—"} />
+      <Kv k={<span title="Can pause this vault and cancel its pending changes. Cannot change settings or move money.">Spine manager</span>} v={q.data?.head ? <><Addr a={q.data.head} /> </> : q.isPending ? "…" : "—"} />
       <Kv k="Manager list" v={<Addr a={v.managers} />} />
       <Kv k="Created" v={born ? <a href={`${EXPLORER}/tx/${born.transactionHash}`} target="_blank" rel="noreferrer">{day(Number(born.blockTimestamp))} ↗</a> : made.isPending ? "…" : "Not indexed"} />
-      <p className="small mute" style={{ margin: 0, padding: "12px 16px 14px" }}>Spine&apos;s managers can pause or unpause this vault and cancel its pending changes. They cannot change its settings or move its money.</p>
     </div>
   );
 }
@@ -57,7 +56,7 @@ export function Suppliers({ v }: { v: Vault }) {
       {rows.length ? <div className="scroll"><table className="tb stack la"><thead><tr><th>Wallet</th><th>Deposit today</th><th>Share of vault</th></tr></thead><tbody>
         {rows.slice(0, 50).map((x) => <tr key={x.a}><td><Addr a={x.a} /></td><td data-l="Deposit today">{fa(worth(x.shares), v.asset.decimals, v.asset.symbol)}</td><td data-l="Share of vault">{pct(part(x.shares), 1)}</td></tr>)}
         {part(rest) > 0.0005 && <tr><td className="mute">Other holders</td><td data-l="Deposit today">{fa(worth(rest), v.asset.decimals, v.asset.symbol)}</td><td data-l="Share of vault">{pct(part(rest), 1)}</td></tr>}
-      </tbody></table></div> : <Empty><b>{q.isPending ? "Loading…" : q.error ? "Spine's indexer did not answer." : "No lenders yet."}</b></Empty>}
+      </tbody></table></div> : q.isPending ? <table className="tb stack la"><tbody><LoadingRows cols={3} rows={2} /></tbody></table> : <Empty><b>{q.error ? "Spine's indexer did not answer." : "No lenders yet."}</b></Empty>}
     </div>
   );
 }
@@ -87,7 +86,7 @@ export function useLoans(vaults?: Vault[]) {
 }
 type Row = ReturnType<typeof useLoans>["rows"][number];
 
-export function LoanTable({ rows, empty, many: multi }: { rows: Row[]; empty: string; many?: boolean }) {
+export function LoanTable({ rows, empty, many: multi, loading }: { rows: Row[]; empty: string; many?: boolean; loading?: boolean }) {
   const [act, setAct] = useState<string>();
   const id = (x: Row) => x.v.address + x.a.address + x.c.token.address;
   const cur = rows.find((x) => id(x) === act);
@@ -95,14 +94,15 @@ export function LoanTable({ rows, empty, many: multi }: { rows: Row[]; empty: st
     <>
       {cur && <Liquidate key={act} x={cur} done={() => setAct(undefined)} />}
       <div className="scroll"><table className="tb stack la"><thead><tr>{["Borrower", ...(multi ? ["Vault"] : []), "Collateral", "Debt today", "LTV / limit", "State", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>
-        {rows.map((x) => <tr key={id(x)}><td><Addr a={x.a.address} /></td>{multi && <td data-l="Vault">{x.v.name}</td>}<td data-l="Collateral"><span className="asset"><TokenIcon t={x.c.token} z={24} />{fa(x.h.coll, x.c.token.decimals, x.c.token.symbol)}</span></td><td data-l="Debt today">{fa(x.h.debt, x.v.asset.decimals, x.v.asset.symbol)}<br /><small className="mute">{usd(tok(x.h.debt, x.v.asset.decimals) * (x.v.debtFeed.price ?? 0))}</small></td><td data-l="LTV">{pct(x.h.ltv, 1)} / {x.c.lltv / 100}%</td><td data-l="State"><span className={`tag ${x.s[1]}`}>{x.s[0]}</span></td><td>{x.s[2] >= 2 && <button className="sbtn r" onClick={() => setAct(id(x))}>Liquidate</button>}</td></tr>)}
-      </tbody></table>{!rows.length && <Empty><b>{empty}</b></Empty>}</div>
+        {loading && !rows.length && <LoadingRows cols={multi ? 7 : 6} rows={2} />}
+        {rows.map((x) => <tr key={id(x)}><td><Addr a={x.a.address} /></td>{multi && <td data-l="Vault">{x.v.name}</td>}<td data-l="Collateral"><span className="asset"><TokenIcon t={x.c.token} z={24} />{fa(x.h.coll, x.c.token.decimals, x.c.token.symbol)}</span></td><td data-l="Debt today">{fa(x.h.debt, x.v.asset.decimals, x.v.asset.symbol)}{Math.abs((x.v.debtFeed.price ?? 1) - 1) > 0.02 && <><br /><small className="mute">{usd(tok(x.h.debt, x.v.asset.decimals) * (x.v.debtFeed.price ?? 0))}</small></>}</td><td data-l="LTV">{pct(x.h.ltv, 1)} / {x.c.lltv / 100}%</td><td data-l="State">{x.s[2] ? <span className={`tag ${x.s[1]}`}>{x.s[0]}</span> : x.s[0]}</td><td>{x.s[2] >= 2 && <button className="sbtn r" onClick={() => setAct(id(x))}>Liquidate</button>}</td></tr>)}
+      </tbody></table>{!rows.length && !loading && <Empty><b>{empty}</b></Empty>}</div>
     </>
   );
 }
 export function Borrowers({ vaults }: { vaults: Vault[] }) {
   const l = useLoans(vaults);
-  return <div className="card"><div className="mhead"><h2>Borrowers</h2></div><LoanTable rows={l.rows} empty={l.loading ? "Loading…" : l.error ? "Spine's indexer did not answer." : "No open loans."} /></div>;
+  return <div className="card"><div className="mhead"><h2>Borrowers</h2></div><LoanTable rows={l.rows} loading={l.loading} empty={l.error ? "Spine's indexer did not answer." : "No open loans."} /></div>;
 }
 
 /**
@@ -182,12 +182,12 @@ export function FeedCard({ v }: { v: Vault }) {
   const hbBad = !(Number.isInteger(hb) && hb > 0 && hb < 2 ** 32) ? "Whole seconds" : age && hb < age ? `The price is already ${span(age)} old, so this would block borrowing now` : false;
   const same = ok && isAddressEqual(f.a.trim() as Address, v.debtFeed.address) && hb === v.debtFeed.heartbeat;
   return (
-    <div className="card"><div className="mhead"><h2>{v.asset.symbol} price feed</h2><span className="mute small">Now: at most {span(v.debtFeed.heartbeat)} old</span></div>
+    <div className="card"><div className="mhead"><h2>{v.asset.symbol} price feed</h2></div>
       <div className="mform">
         <F wide label="Feed address" value={f.a} onChange={(a) => setF({ ...f, a })} bad={addrBad(f.a) || (q.data && !q.data.price ? "No price at this address" : false)} hint={q.data?.price ? `${q.data.description ?? "Feed"}: $${nf(q.data.price, 4)}, updated ${span(age)} ago` : undefined} />
         <F label="Oldest price accepted" unit="seconds" value={f.h} onChange={(h) => setF({ ...f, h })} bad={hbBad} hint={hb > 0 ? span(hb) : undefined} />
       </div>
-      <div className="mact"><button className="btn btn-primary" disabled={!ok || Boolean(hbBad) || same || !q.data?.price} onClick={() => add(changeCall(v, "controller", "setDebtTokenPriceFeed", [{ priceFeed: f.a.trim() as Address, heartbeat: hb }], `${v.asset.symbol} price feed, at most ${span(hb)} old`))}>Add to changes</button></div>
+      <div className="mact"><button className="btn" disabled={!ok || Boolean(hbBad) || same || !q.data?.price} onClick={() => add(changeCall(v, "controller", "setDebtTokenPriceFeed", [{ priceFeed: f.a.trim() as Address, heartbeat: hb }], `${v.asset.symbol} price feed, at most ${span(hb)} old`))}>Add to changes</button></div>
     </div>
   );
 }
@@ -234,19 +234,19 @@ export function RewardTokens({ v }: { v: Vault }) {
   const direct = isOwner && !(v.delays["vault:withdrawRewardTokens"] ?? 0);
   const show = (n: bigint, t: Token) => (n > Z && tok(n, t.decimals) < 0.0001 ? `< 0.0001 ${t.symbol}` : fa(n, t.decimals, t.symbol));
   return (
-    <div className="card"><div className="mhead"><div><h2>Rewards</h2><p>Extra tokens such as WMON that the destinations pay this vault.</p></div></div>
-      {rows.length > 0 && <div className="fit"><table className="tb stack la"><thead><tr><th>Token</th><th>Still being counted</th><th>Ready at Merkl</th><th>In the vault</th></tr></thead><tbody>
+    <div className="card"><div className="mhead"><h2>Rewards</h2></div>
+      {rows.length > 0 && <div className="fit"><table className="tb stack la"><thead><tr><th>Token</th><th>Still counting</th><th>Ready to claim</th><th>In the vault</th></tr></thead><tbody>
         {rows.map((x) => <tr key={x.t.address}><td><span className="asset"><TokenIcon t={x.t} z={24} />{x.t.symbol}</span></td><td data-l="Being counted">{show(x.soon, x.t)}</td><td data-l="Ready at Merkl">{show(x.ready, x.t)}</td><td data-l="In the vault">{x.held === undefined ? "—" : show(x.held, x.t)}</td></tr>)}
       </tbody></table></div>}
       {!rows.length && <Empty><b>{q.isPending ? "Looking for rewards…" : "No rewards yet."}</b></Empty>}
       {q.data && !q.data.merkl && <p className="note note-warn" style={{ margin: "12px 16px 0" }}>Merkl did not answer, so only what is in the vault is shown.</p>}
-      {waiting && !canClaim && <p className="note" style={{ margin: "12px 16px 0" }}>Merkl has not switched on claiming for this vault yet. A Spine vault can’t claim by itself, so <a className="vio" href="https://docs.merkl.xyz/earn-with-merkl/autoclaim" target="_blank" rel="noreferrer">ask Merkl’s team</a> to set up autoclaim for {v.address}.</p>}
+      {waiting && !canClaim && <p className="note" style={{ margin: "12px 16px 0" }}>Only Merkl can release these. <a className="vio" href="https://docs.merkl.xyz/earn-with-merkl/autoclaim" target="_blank" rel="noreferrer">Ask their team</a> to claim for this vault.</p>}
       <div className="mform">
         <F label="Send to" value={to} onChange={setTo} bad={addrBad(to)} />
         <F label="Another token (optional)" value={other} onChange={setOther} placeholder="0x…" bad={addrBad(other) || (own.includes(typed.toLowerCase()) && "The deposit asset and destination shares cannot be taken out")} />
       </div>
       <Steps r={r} />
-      <div className="mact"><button className="btn btn-primary" disabled={r.busy || (gate.ready && (!out.length || !toOk))} onClick={() => { if (!gate.ready) return gate.act(); if (direct) r.run(calls()); else add(calls()); }}>
+      <div className="mact"><button className="btn" disabled={r.busy || (gate.ready && (!out.length || !toOk))} onClick={() => { if (!gate.ready) return gate.act(); if (direct) r.run(calls()); else add(calls()); }}>
         {!gate.ready ? gate.label : `${claims.length ? "Claim and withdraw" : "Withdraw"} ${out.length ? out.map((x) => show(x.n, x.t)).join(" + ") : "rewards"}${direct ? "" : " (add to changes)"}`}
       </button></div>
     </div>

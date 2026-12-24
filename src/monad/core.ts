@@ -41,6 +41,9 @@ const RETIRED = [
   "0xda536e1e32a80d195e3d58e0bc130ca2c25a40b1", "0xb7fc68aaa97cf52806636beedfcf72bf49667735", "0xc1ca20f3d04a4786a378770e9d0fcca5c0a84a29", "0x6dc60d12c2d0a0cc5df0396ca979a53d611235b4",
   "0x69e6a332a651ebcc14cb83cc9effd830f48a8112", "0x57b71c7a5f7246ee587582de074c62a4199aa97e", "0x23eff33719db91fbf96770525c361f4ba742772c",
 ];
+/** Run by the team to test the market. Marked so nobody takes them for outside curators. */
+const TESTS = ["0xd1a6274f8bacc8bbea87f9411a5ed569893917eb", "0xbffb2b3028c5cbf5322c8878d1426a110038a074", "0xecf3220e3d3319f3821291e3830c9797eef86e99", "0xb0c11095f9f9ebd30dd98c274abef3b5c44f2fb1"];
+export const isTest = (a: string) => TESTS.includes(a.toLowerCase());
 export const isRetired = (a: string) => RETIRED.includes(a.toLowerCase());
 /** Every vault made from this moment on (December 22, 2026, 11:28 PM Pacific) is listed by itself. Older ones only if Spine or SHARPBYTE_VAULTS lists them. */
 export const LIST_SINCE = 1_798_010_880;

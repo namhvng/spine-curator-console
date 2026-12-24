@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { use, useState } from "react";
 import { encodeFunctionData, erc20Abi, formatUnits, parseUnits } from "viem";
 import { Empty, fa, fmt, Kv, nf, Seg, Stats, tok, usd } from "@/components/spine/kit";
-import { Addr, Curator, indexer, Loading, Net, Steps, TokenIcon, Unverified, useGate, useMe, useRun, useVault } from "@/monad/app";
+import { Addr, Curator, indexer, Loading, LoadingRows, Steps, TokenIcon, Unverified, useGate, useMe, useRun, useVault } from "@/monad/app";
 import { ApyValue, useNetApy } from "@/monad/apy";
 import { History } from "@/monad/history";
 import { Allocation } from "@/monad/pie";
@@ -16,22 +16,22 @@ export default function Lend({ params }: { params: Promise<{ vault: string }> })
   const v = q.data;
   const net = useNetApy(v ? [v] : []);
   const lends = useQuery({ queryKey: ["lends", vault], queryFn: () => indexer<Record<"deposits" | "withdraws", { owner: string; assets: string; blockTimestamp: string; transactionHash: string }[]>>("lends", vault) });
-  if (!v) return <Loading q={q} what="vault" />;
+  if (!v) return <Loading q={q} what="vault" side />;
   const d = v.asset.decimals, s = v.asset.symbol;
   const share = (x: bigint) => (v.totalAssets > BigInt(0) ? Number(x) / Number(v.totalAssets) : 0);
   const tx = [...(lends.data?.deposits ?? []).map((x) => ({ ...x, k: "Deposit" })), ...(lends.data?.withdraws ?? []).map((x) => ({ ...x, k: "Withdraw" }))].sort((a, b) => Number(b.blockTimestamp) - Number(a.blockTimestamp)).slice(0, 12);
   return (
     <section className="page wrap">
       <Link className="back" href="/monad">← Lending markets</Link>
-      <div className="dh"><div className="l"><TokenIcon t={v.asset} z={44} /><div><h1>{v.name} <span className="tk">{v.symbol}</span> <Unverified v={v} /></h1><div className="meta"><Curator v={v} /> <Addr a={v.address} />{v.paused && <span className="tag r">Paused</span>}</div></div></div><Net /></div>
+      <div className="dh"><div className="l"><TokenIcon t={v.asset} z={44} /><div><h1>{v.name} <span className="tk">{v.symbol}</span> <Unverified v={v} /></h1><div className="meta"><Curator v={v} /> <Addr a={v.address} />{v.paused && <span className="tag r">Paused</span>}</div></div></div></div>
       <div className="split">
         <div className="mgap">
           <div className="card">
-            <Stats items={[["Total deposits", `${fmt(tok(v.totalAssets, d))} ${s}`, usd(tok(v.totalAssets, d) * (v.debtFeed.price ?? 0))], ["Available", `${fmt(tok(v.available, d))} ${s}`], ["Lent out", `${nf(share(v.totalDebt) * 100, 1)}%`], ["Net APY", <ApyValue key="apy" a={net.of(v)} loading={net.loading} />, undefined, "v"]]} />
+            <Stats items={[["Total deposits", `${fmt(tok(v.totalAssets, d))} ${s}`, Math.abs((v.debtFeed.price ?? 1) - 1) > 0.02 ? usd(tok(v.totalAssets, d) * (v.debtFeed.price ?? 0)) : undefined], ["Available", `${fmt(tok(v.available, d))} ${s}`], ["Lent out", `${nf(share(v.totalDebt) * 100, 1)}%`], ["Net APY", <ApyValue key="apy" a={net.of(v)} loading={net.loading} />, undefined, "v"]]} />
             <History v={v} />
           </div>
           <div className="card">
-            <div className="mhead"><h2>Where the money is</h2></div>
+            <div className="mhead"><h2>Allocation</h2></div>
             <Allocation v={v} />
           </div>
           <div className="card">
@@ -42,7 +42,7 @@ export default function Lend({ params }: { params: Promise<{ vault: string }> })
           </div>
           <div className="card">
             <div className="mhead"><h2>Deposits and withdrawals</h2></div>
-            {tx.length ? <div className="scroll"><table className="tb stack la"><tbody>{tx.map((x, i) => <tr key={i}><td>{x.k}</td><td data-l="Amount">{fa(BigInt(x.assets), d, s)}</td><td data-l="Wallet">{short(x.owner)}</td><td data-l="When"><a href={`${EXPLORER}/tx/${x.transactionHash}`} target="_blank" rel="noreferrer">{day(Number(x.blockTimestamp))} ↗</a></td></tr>)}</tbody></table></div> : <Empty><b>{lends.isPending ? "Loading…" : lends.error ? "Spine's indexer did not answer." : "Nothing yet."}</b></Empty>}
+            {tx.length ? <div className="scroll"><table className="tb stack la"><tbody>{tx.map((x, i) => <tr key={i}><td>{x.k}</td><td data-l="Amount">{fa(BigInt(x.assets), d, s)}</td><td data-l="Wallet">{short(x.owner)}</td><td data-l="When"><a href={`${EXPLORER}/tx/${x.transactionHash}`} target="_blank" rel="noreferrer">{day(Number(x.blockTimestamp))} ↗</a></td></tr>)}</tbody></table></div> : lends.isPending ? <table className="tb stack la"><tbody><LoadingRows cols={4} rows={3} /></tbody></table> : <Empty><b>{lends.error ? "Spine's indexer did not answer." : "Nothing yet."}</b></Empty>}
           </div>
         </div>
         <aside className="mgap"><Panel v={v} /><div className="card posc"><div className="ph2"><h2>Vault terms</h2></div><Kv k="Performance fee" v={`${v.perfFee.bps / 100}%`} /><Kv k="Management fee" v={`${v.mgtFee.bps / 100}%`} /><Kv k="Share price" v={nf(v.sharePrice, 6)} /><Kv k="Owner" v={<Addr a={v.owner} />} /></div></aside>

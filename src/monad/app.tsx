@@ -15,7 +15,7 @@ import { persist } from "zustand/middleware";
 import { useWalletActions, WalletActionsContext } from "@/lib/wallet";
 import { SpineMark } from "@/components/spine/Header";
 import { strategyAbi } from "./loop";
-import { isHidden, isRetired, LIST_SINCE, PRESETS, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
+import { isHidden, isRetired, isTest, LIST_SINCE, PRESETS, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
 
 // ---- wallet connection: Privy on Monad, separate from the RISE site's setup. Without a Privy app id it uses the browser wallet. ----
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
@@ -504,21 +504,20 @@ export function TokenIcon({ t, z = 32, tip = true }: { t: { symbol: string; icon
   if (t.icon && !bad) return <img className="ic" src={t.icon} alt={t.symbol} title={tip ? t.symbol : undefined} width={z} height={z} style={{ width: z, height: z }} onError={() => setBad(true)} />;
   return <span className="ic" title={tip ? t.symbol : undefined} style={{ width: z, height: z, fontSize: Math.round(z * 0.36), background: "#6e56cf" }}>{t.symbol.replace(/[^A-Za-z0-9]/g, "").slice(0, 2)}</span>;
 }
-/** Overlapping round logos, as on app.spine.finance: hovering one slides the rest aside and shows its name. */
+/** Overlapping round logos, as on app.spine.finance. Hovering one shows its name. */
 export function LogoStack({ items }: { items: { id: string; name: string; icon?: string }[] }) {
   const [on, setOn] = useState<{ i: number; x: number; y: number }>();
   if (!items.length) return <>—</>;
-  const shown = items.slice(0, 4), h = on?.i;
-  const move = (i: number) => (h === undefined || i < h || (i === 0 && h === 0) ? 0 : h === 0 ? 15 + (i - 1) * 5 : i === h ? 15 : 30 + (i - h - 1) * 10);
+  const shown = items.slice(0, 4);
   return (
     <span className="stk" role="img" aria-label={items.map((x) => x.name).join(", ")} onMouseLeave={() => setOn(undefined)}>
       {shown.map((x, i) => (
-        <span key={x.id} style={{ transform: `translateX(${move(i)}px)`, zIndex: h === i ? 9 : 4 - i }}
-          onMouseEnter={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setOn({ i, x: r.left + i * 16 + 12 + (i ? 15 : 0), y: r.top }); }}>
+        <span key={x.id} style={{ zIndex: 4 - i }}
+          onMouseEnter={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setOn({ i, x: r.left + i * 16 + 12, y: r.top }); }}>
           <TokenIcon t={{ symbol: x.name, icon: x.icon }} z={24} tip={false} />
         </span>
       ))}
-      {items.length > 4 && <small style={{ transform: `translateX(${h === undefined ? 0 : move(3) + 5}px)` }}>+{items.length - 4}</small>}
+      {items.length > 4 && <small>+{items.length - 4}</small>}
       {on && createPortal(<span className="stk-tip" style={{ left: on.x, top: on.y - 7 }}>{shown[on.i]?.name}</span>, document.body)}
     </span>
   );
@@ -536,9 +535,49 @@ export function Curator({ v }: { v: Vault }) {
   return <span className="asset" style={{ gap: 8, display: "inline-flex" }}><TokenIcon t={{ symbol: c.name, icon: c.logoUrl }} z={24} />{c.name}</span>;
 }
 /** Anyone can create a vault, under any name. This marks the ones that neither Spine nor a known curator stands behind. */
-export const Unverified = ({ v }: { v: Vault }) => (v.curator || v.listed ? null : <span className="tag" title="Spine does not know who runs this vault">Unverified</span>);
+export const Unverified = ({ v }: { v: Vault }) => (isTest(v.address) ? <span className="tag" title="Run by the Spine team to test the market">Test</span> : v.curator || v.listed ? null : <span className="tag" title="Spine does not know who runs this vault">Unverified</span>);
 export const Addr = ({ a }: { a?: string }) => (a && !/^0x0{40}$/.test(a) ? <a className="addr" href={`${EXPLORER}/address/${a}`} target="_blank" rel="noreferrer" title={a}>{short(a)}</a> : <span className="mute">Not set</span>);
-export const Net = () => <div className="netbox"><MonadMark /><div><span>Network</span>Monad</div></div>;
-export function Loading({ q, what }: { q: { isLoading: boolean; isPending: boolean; error: unknown }; what: string }) {
-  return <section className="page wrap"><div className="card"><div className="empty"><b>{q.error ? `Could not load ${what}` : `Loading ${what}…`}</b>{q.error ? txError(q.error) : ""}</div></div></section>;
+/** A grey bar the size of one line of text. */
+export const Bar = ({ w = 80, h = 14 }: { w?: number | string; h?: number }) => <span className="sk" style={{ width: w, height: h }} />;
+/** Table rows while the real ones load. `icon` draws the first cell as a logo with a name and `two` lines. */
+export function LoadingRows({ cols, rows = 4, icon = 0, two }: { cols: number; rows?: number; icon?: number; two?: boolean }) {
+  return <>{Array.from({ length: rows }, (_, i) => <tr key={i} aria-hidden="true">{Array.from({ length: cols }, (_, k) => <td key={k}>{k === 0 && icon ? <span className="asset"><span className="sk round" style={{ width: icon, height: icon }} /><span className="lines"><Bar w={120} />{two && <Bar w={72} h={12} />}</span></span> : <Bar w={64} />}</td>)}</tr>)}</>;
+}
+/** Extra actions for a table row, behind one button. The list floats above the page, so the table cannot cut it off. */
+export function More({ label, items }: { label: string; items: { text: string; red?: boolean; go: () => void }[] }) {
+  const [at, setAt] = useState<{ x: number; y: number }>();
+  const btn = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
+  const shut = () => { setAt(undefined); btn.current?.focus(); };
+  useEffect(() => {
+    if (!at) return;
+    box.current?.querySelector("button")?.focus();
+    const out = (e: Event) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setAt(undefined); }, away = () => setAt(undefined);
+    document.addEventListener("pointerdown", out);
+    addEventListener("scroll", away, true); addEventListener("resize", away);
+    return () => { document.removeEventListener("pointerdown", out); removeEventListener("scroll", away, true); removeEventListener("resize", away); };
+  }, [at]);
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); return shut(); }
+    const all = [...(box.current?.querySelectorAll("button") ?? [])], i = all.indexOf(document.activeElement as HTMLButtonElement), d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (d) { e.preventDefault(); all[(i + d + all.length) % all.length]?.focus(); }
+  };
+  return (
+    <>
+      <button ref={btn} className="dots" aria-label={label} aria-haspopup="menu" aria-expanded={Boolean(at)} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? undefined : { x: r.right, y: r.bottom + 4 }); }}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" /></svg></button>
+      {at && createPortal(<div ref={box} className="more-menu" role="menu" style={{ left: at.x, top: at.y }} onKeyDown={keys}>{items.map((x) => <button key={x.text} role="menuitem" className={x.red ? "red" : ""} onClick={() => { shut(); x.go(); }}>{x.text}</button>)}</div>, document.body)}
+    </>
+  );
+}
+export const Arrow = () => <svg className="arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+/** A vault or market page while it loads: the same blocks at the same size. */
+export function Loading({ q, what, side }: { q: { isLoading: boolean; isPending: boolean; error: unknown }; what: string; side?: boolean }) {
+  if (q.error) return <section className="page wrap"><div className="card"><div className="empty"><b>{`Could not load ${what}`}</b>{txError(q.error)}</div></div></section>;
+  const main = <div className="card"><div className="stats">{[0, 1, 2, 3].map((i) => <div key={i}><small><Bar w={72} h={12} /></small><b><Bar w={96} h={20} /></b></div>)}</div><div className="mhead"><Bar w={88} h={20} /></div><div style={{ height: 252 }} /></div>;
+  return (
+    <section className="page wrap" aria-busy="true" aria-label={`Loading ${what}`}>
+      <span className="back"><Bar w={96} h={16} /></span>
+      <div className="dh"><div className="l"><span className="sk round" style={{ width: 44, height: 44 }} /><div className="lines"><Bar w={220} h={28} /><Bar w={160} h={16} /></div></div></div>
+      {side ? <div className="split"><div className="mgap">{main}</div><aside><div className="card panel"><Bar w="100%" h={44} /><div style={{ height: 14 }} /><Bar w="100%" h={128} /><div style={{ height: 60 }} /><Bar w="100%" h={42} /></div></aside></div> : main}
+    </section>
+  );
 }
