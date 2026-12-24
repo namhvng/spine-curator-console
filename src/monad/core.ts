@@ -36,6 +36,12 @@ const SHARPBYTE = ["0x07A1eC352EF67BB5b8b75A7fF9540b27f9a53d71", "0x73fceD2CB243
 /** Launched for SharpByte. Shown on Earn for everyone, before Spine lists them. */
 /** Spine's two test vaults, left out of Earn and Borrow for now. Still under Vaults, in Portfolio and at their own address. */
 const HIDDEN = ["0x30cbe526417efa1badec491d3771dad717380913", "0x38cc0dae2c4305c16f3d702f9a0260599e14654f"];
+/** Early vaults from the market test, replaced by newer ones or made twice. Left out of every list. Each still opens at its own address, and a wallet with money in one still sees it in Portfolio. */
+const RETIRED = [
+  "0xda536e1e32a80d195e3d58e0bc130ca2c25a40b1", "0xb7fc68aaa97cf52806636beedfcf72bf49667735", "0xc1ca20f3d04a4786a378770e9d0fcca5c0a84a29", "0x6dc60d12c2d0a0cc5df0396ca979a53d611235b4",
+  "0x69e6a332a651ebcc14cb83cc9effd830f48a8112", "0x57b71c7a5f7246ee587582de074c62a4199aa97e", "0x23eff33719db91fbf96770525c361f4ba742772c",
+];
+export const isRetired = (a: string) => RETIRED.includes(a.toLowerCase());
 /** Every vault made from this moment on (December 22, 2026, 11:28 PM Pacific) is listed by itself. Older ones only if Spine or SHARPBYTE_VAULTS lists them. */
 export const LIST_SINCE = 1_798_010_880;
 export const isHidden = (a: string) => HIDDEN.includes(a.toLowerCase());

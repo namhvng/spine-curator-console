@@ -11,7 +11,7 @@ export default function Portfolio() {
   const joining = useWalletActions().connecting || status === "connecting" || status === "reconnecting";
   const client = useClient();
   const now = useNow();
-  const { data, isPending } = useVaults(true);
+  const { data, isPending } = useVaults(true, true, true);
   const vaults = data?.vaults ?? [];
   const mine = useQueries({ queries: vaults.map((v) => ({ queryKey: ["me", v.address, address, v.readAt], enabled: Boolean(address), retry: 3, placeholderData: (p: Account | undefined) => p, queryFn: () => readAccount(client, v, address!) })) });
   const got = vaults.flatMap((v, i) => (address && mine[i]?.data?.address === address ? [{ v, a: mine[i].data! }] : []));

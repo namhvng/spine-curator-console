@@ -15,7 +15,7 @@ import { persist } from "zustand/middleware";
 import { useWalletActions, WalletActionsContext } from "@/lib/wallet";
 import { SpineMark } from "@/components/spine/Header";
 import { strategyAbi } from "./loop";
-import { isHidden, LIST_SINCE, PRESETS, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
+import { isHidden, isRetired, LIST_SINCE, PRESETS, ASSETS, chain, controllerAbi, EXPLORER, MONAD_RPC, readAccount, readVault, short, vaultAbi, type Backend, type Call, type Vault, type Which, SHARPBYTE_VAULTS } from "./core";
 
 // ---- wallet connection: Privy on Monad, separate from the RISE site's setup. Without a Privy app id it uses the browser wallet. ----
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
@@ -222,8 +222,9 @@ export function useVault(address?: string) {
   return useQuery({ placeholderData: last, queryKey: ["vault", address?.toLowerCase(), tokens.length], enabled: Boolean(ok && backend), refetchInterval: 30_000, queryFn: async () => { const v = await load(client, address as Address, backend!, tokens); save(savedOne(v.address), v); return v; } });
 }
 /** Vaults Spine lists, those opened in this browser and, for curators, every vault the factory made. */
-const shown = (d: VaultList): VaultList => ({ ...d, vaults: d.vaults.filter((v) => !isHidden(v.address)) });
-export function useVaults(all = false, on = true) {
+const shown = (d: VaultList): VaultList => ({ ...d, vaults: d.vaults.filter((v) => !isHidden(v.address) && !isRetired(v.address)) });
+const current = (d: VaultList): VaultList => ({ ...d, vaults: d.vaults.filter((v) => !isRetired(v.address)) });
+export function useVaults(all = false, on = true, retired = false) {
   const client = useClient();
   const { data: backend } = useBackend();
   const { opened, tokens } = useMonad();
@@ -231,11 +232,11 @@ export function useVaults(all = false, on = true) {
   useEffect(() => { setLast(saved<VaultList>(all ? SAVED_ALL : SAVED)); }, [all]);
   return useQuery({
     placeholderData: (p?: VaultList) => p ?? last,
-    select: all ? undefined : shown,
-    queryKey: ["vaults", all, opened.join(), tokens.length], enabled: Boolean(backend) && on, refetchInterval: 60_000,
+    select: retired ? undefined : all ? current : shown,
+    queryKey: ["vaults", all, retired, opened.join(), tokens.length], enabled: Boolean(backend) && on, refetchInterval: 60_000,
     queryFn: async () => {
       const made = await indexer<{ spineVaultCreateds: { spineVaultAddress: Address; blockTimestamp: string }[] }>("vaults").catch(() => ({ spineVaultCreateds: [] }));
-      const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).filter((v) => all || Number(v.blockTimestamp) >= LIST_SINCE).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))] as Address[];
+      const list = [...new Set([...backend!.vaults.filter((v) => all || v.listed !== false).map((v) => v.address), ...SHARPBYTE_VAULTS, ...opened, ...(made.spineVaultCreateds ?? []).filter((v) => all || Number(v.blockTimestamp) >= LIST_SINCE).map((v) => v.spineVaultAddress)].map((a) => a.toLowerCase()))].filter((a) => retired || !isRetired(a)) as Address[];
       const again = (a: Address) => load(client, a, backend!, tokens).catch(() => new Promise((r) => setTimeout(r, 1000)).then(() => load(client, a, backend!, tokens)));
       const r = await Promise.allSettled(list.map(again));
       const out = { vaults: r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : [])), failed: r.filter((x) => x.status === "rejected").length };
@@ -425,7 +426,7 @@ function Tray() {
   const gate = useGate();
   const { address } = useAccount();
   const r = useRun(), batch = useCanBatch();
-  const { data } = useVaults(true, tray.length > 0);
+  const { data } = useVaults(true, tray.length > 0, true);
   const [checks, setChecks] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState("");
   const [mounted, setMounted] = useState(false);
