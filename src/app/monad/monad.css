@@ -84,3 +84,6 @@ main:has(.mtray){padding-bottom:440px!important}
 .monad .stack tbody tr:not(.more)>td:first-child{padding-inline-start:16px!important;padding-bottom:6px!important;font-weight:500}.monad .stack tbody tr:not(.more)>td:first-child::before{content:none}
 }
 @media(max-width:600px){.monad .mstep>a.btn-ghost{padding-left:0}}
+/* Tables fit their card: tighter columns, and a long vault name wraps instead of pushing the rest out of view. */
+@media(min-width:601px){.monad .scroll .tb th,.monad .scroll .tb td{padding-inline:10px}.monad .scroll .tb th:first-child,.monad .scroll .tb td:first-child{padding-left:16px}.monad .scroll .tb th:last-child,.monad .scroll .tb td:last-child{padding-right:16px}.monad .scroll .tb td:first-child{white-space:normal}.monad .asset>div{min-width:0}}
+@media(max-width:1000px) and (min-width:601px){.monad .scroll .tb th,.monad .scroll .tb td{padding-inline:6px;white-space:normal}}

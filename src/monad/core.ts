@@ -234,6 +234,14 @@ export const AAVE = {
 };
 export const isAave = (a: string) => AAVE.markets.some((m) => m.address.toLowerCase() === a.toLowerCase());
 export const aavePoolAbi = parseAbi(["function getReserveData(address asset) view returns ((uint256 configuration, uint128 liquidityIndex, uint128 currentLiquidityRate, uint128 variableBorrowIndex, uint128 currentVariableBorrowRate, uint128 currentStableBorrowRate, uint40 lastUpdateTimestamp, uint16 id, address aTokenAddress, address stableDebtTokenAddress, address variableDebtTokenAddress, address interestRateStrategyAddress, uint128 accruedToTreasury, uint128 unbacked, uint128 isolationModeTotalDebt))"]);
+/** Euler lending pools name themselves "EVK Vault eAUSD-16". */
+export const isEuler = (name?: string) => /^EVK Vault /.test(name ?? "");
+export const eulerAbi = parseAbi(["function interestRate() view returns (uint256)", "function interestFee() view returns (uint16)", "function totalBorrows() view returns (uint256)", "function totalAssets() view returns (uint256)"]);
+/** What Euler lenders earn a year, as a share: the per-second borrow rate, on the part that is lent out, less Euler's cut. */
+export function eulerYield([rate, fee, borrows, assets]: (bigint | number | undefined)[]) {
+  if (rate === undefined || fee === undefined || borrows === undefined || !assets) return undefined;
+  return Math.expm1((Number(rate) / 1e27) * 31_536_000 * (Number(borrows) / Number(assets)) * (1 - Number(fee) / 1e4));
+}
 /**
  * Suggested collateral, set up like its Morpho market on Monad: same liquidation LTV, and the penalty Morpho's formula gives for it.
  * Morpho has no max or soft LTV, so those two are ours: 5.5 and 2.5 points under for the 91.5% markets, 6 and 3 for the 86% ones. PT-strUSD is stricter than Morpho on purpose.
@@ -561,7 +569,7 @@ export async function readVault(client: PublicClient, address: Address, backend:
     badDebt: badDebt ? (badDebt[0] as bigint) - (badDebt[1] as bigint) : Z, debtFeed: feeds[0],
     subVaults: subs.map(([s, weight, active], i) => {
       const m = backend.subVaults.find((x) => x.address.toLowerCase() === s.toLowerCase());
-      return { address: s, weight: Number(weight), active, name: m?.name ?? subInfo[i * 4] ?? short(s), symbol: subInfo[i * 4 + 1] ?? "", assets: (held[i] ?? Z) as bigint, liquidity: subInfo[i * 4 + 3], apy: m?.apy, provider: m?.provider?.name, logo: isAave(s) ? AAVE.logo : m?.provider?.key === "euler" ? "/logos/euler.svg" : m?.url?.includes("app.morpho.org") ? "/logos/morpho.png" : m?.provider?.logoUrl, url: m?.url };
+      return { address: s, weight: Number(weight), active, name: m?.name ?? subInfo[i * 4]?.replace(/^EVK Vault /, "Euler ") ?? short(s), symbol: subInfo[i * 4 + 1] ?? "", assets: (held[i] ?? Z) as bigint, liquidity: subInfo[i * 4 + 3], apy: m?.apy, provider: m?.provider?.name, logo: isAave(s) ? AAVE.logo : m?.provider?.key === "euler" || isEuler(subInfo[i * 4]) ? "/logos/euler.png" : m?.url?.includes("app.morpho.org") ? "/logos/morpho.png" : m?.provider?.logoUrl, url: m?.url };
     }),
     collaterals,
     markets: [...markets.values()].map((m) => ({ ...m, offers: m.offers.sort((x, y) => x.rate - y.rate) })).sort((x, y) => x.maturity - y.maturity),

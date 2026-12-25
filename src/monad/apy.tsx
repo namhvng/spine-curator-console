@@ -2,9 +2,10 @@
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import type { Address } from "viem";
 import { nf } from "@/components/spine/kit";
 import { fetchJson, useClient } from "./app";
-import { AAVE, aavePoolAbi, many, type MorphoVault, type Vault } from "./core";
+import { AAVE, aavePoolAbi, eulerAbi, eulerYield, many, type MorphoVault, type Vault } from "./core";
 
 /** `runs`: each campaign as [start, end, dollars a day]. */
 export type Rewards = Record<string, { apr: number; tvl: number; runs: [number, number, number][]; tokens: string[] }>;
@@ -16,7 +17,7 @@ export function useNetApy(vaults: Vault[]) {
   const assets = [...new Set(vaults.map((v) => v.asset.address.toLowerCase()))].sort();
   const subs = [...new Set(vaults.flatMap((v) => v.subVaults.map((s) => s.address.toLowerCase())))].sort();
   const own = useQuery({
-    queryKey: ["sub-rates", assets.join()], retry: 5, retryDelay: (n) => 1000 * (n + 1), enabled: subs.length > 0, staleTime: 60_000, refetchInterval: 300_000, placeholderData: (p) => p,
+    queryKey: ["sub-rates", assets.join(), subs.join()], retry: 5, retryDelay: (n) => 1000 * (n + 1), enabled: subs.length > 0, staleTime: 60_000, refetchInterval: 300_000, placeholderData: (p) => p,
     queryFn: async () => {
       const aave = AAVE.markets.filter((m) => assets.includes(m.asset.toLowerCase()));
       const [morpho, pools] = await Promise.all([
@@ -25,10 +26,15 @@ export function useNetApy(vaults: Vault[]) {
       ]);
       // A refused read must fail, so it is tried again instead of leaving the total blank.
       if (pools.some((x) => !x)) throw new Error("Could not read Aave");
-      return Object.fromEntries([
+      const known = Object.fromEntries([
         ...morpho.flatMap((r) => r.vaults).flatMap((m) => (m.apy === null ? [] : [[m.address.toLowerCase(), m.apy * 100]])),
         ...aave.flatMap((m, i) => (pools[i] ? [[m.address.toLowerCase(), Math.expm1(Number(pools[i].currentLiquidityRate) / 1e27) * 100]] : [])),
       ]) as Record<string, number>;
+      // Anything left may be an Euler pool, which reports its own rate. Other contracts refuse these calls and stay unknown.
+      const rest = subs.filter((a) => known[a] === undefined) as Address[], F = ["interestRate", "interestFee", "totalBorrows", "totalAssets"];
+      const read = await many(client, rest.flatMap((address) => F.map((functionName) => ({ address, abi: eulerAbi, functionName }))));
+      rest.forEach((a, i) => { const y = eulerYield(read.slice(i * 4, i * 4 + 4)); if (y !== undefined) known[a] = y * 100; });
+      return known;
     },
   });
   const extra = useQuery({
@@ -52,7 +58,7 @@ export function useNetApy(vaults: Vault[]) {
     const tokens = [...new Set(parts.flatMap((p) => extra.data?.[p.a]?.tokens ?? []))].join(", ") || "WMON";
     return { gross, fees, net: gross - fees, rewards, tokens, total: gross - fees + (rewards ?? 0) };
   };
-  return { of, loading, rewards: extra.data, settled: !loading && !extra.isPending };
+  return { of, loading, rates: own.data, rewards: extra.data, settled: !loading && !extra.isPending };
 }
 
 const p = (x: number) => `${nf(x)}%`;
